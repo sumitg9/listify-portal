@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import bcrypt from "bcryptjs";
@@ -76,6 +77,14 @@ function mapOsmCategory(rawCategory) {
   return { categorySlug: "professional-offices", subName: label, osmKey: key, osmVal };
 }
 
+function chunk(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) {
+    out.push(arr.slice(i, i + size));
+  }
+  return out;
+}
+
 async function main() {
   console.log("Seeding cities, localities, categories, and demo users...");
 
@@ -131,137 +140,195 @@ async function main() {
     create: { name: "Ananya Roy", email: "customer@siliguribiz.local", phone: "+91 97330 44556", passwordHash: customerPass, role: "CUSTOMER" },
   });
 
-  // Import V1 OSM JSON if present
+  // Bulk import V1 OSM JSON if present (idempotent per (osmType, osmId))
   const jsonPath = path.join(process.cwd(), "prisma", "data", "siliguri_v1_osm.json");
   if (fs.existsSync(jsonPath)) {
-    const existingOsmCount = await prisma.dataSource.count({ where: { sourceName: "OpenStreetMap" } });
-    if (existingOsmCount === 0) {
-      const rows = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
-      console.log(`Importing ${rows.length} Siliguri OSM records from V1 dataset...`);
+    const rows = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+    const existingSources = await prisma.dataSource.findMany({
+      where: { sourceName: "OpenStreetMap" },
+      select: { osmType: true, osmId: true },
+    });
+    const existingOsmKeys = new Set(
+      existingSources.map((s) => `${s.osmType || ""}:${s.osmId || ""}`)
+    );
 
-      const usedSlugs = new Set(
-        (await prisma.business.findMany({ select: { slug: true } })).map((b) => b.slug)
-      );
-      const subcatCache = new Map();
-      let inserted = 0;
-      let skipped = 0;
+    const usedSlugs = new Set(
+      (await prisma.business.findMany({ select: { slug: true } })).map((b) => b.slug)
+    );
+    const existingSubcats = await prisma.subcategory.findMany();
+    const subcatCache = new Map(
+      existingSubcats.map((s) => [`${s.categoryId}:${s.slug}`, s])
+    );
 
-      for (const row of rows) {
-        const name = String(row.business_name || "").trim();
-        if (!name) {
-          skipped += 1;
-          continue;
-        }
-        const osmType = String(row.osm_type || "").trim();
-        const osmId = String(row.osm_id || "").trim();
-        const baseSlug = slugify(name, "business");
-        let slug = `${baseSlug}-siliguri`;
-        if (usedSlugs.has(slug)) {
-          slug = `${baseSlug}-${osmType || "osm"}-${osmId || inserted}`;
-        }
-        let counter = 2;
-        while (usedSlugs.has(slug)) {
-          slug = `${baseSlug}-${osmId}-${counter++}`;
-        }
-        usedSlugs.add(slug);
+    const bizRows = [];
+    const bizCatRows = [];
+    const bizLocRows = [];
+    const bizContactRows = [];
+    const bizHourRows = [];
+    const dataSourceRows = [];
+    let skipped = 0;
 
-        const mapped = mapOsmCategory(row.category);
-        const category = categoryBySlug.get(mapped.categorySlug);
-        const subSlug = slugify(mapped.subName, "general");
-        const subCacheKey = `${category.id}:${subSlug}`;
-        let subcat = subcatCache.get(subCacheKey);
-        if (!subcat) {
-          subcat = await prisma.subcategory.upsert({
-            where: { categoryId_slug: { categoryId: category.id, slug: subSlug } },
-            update: {},
-            create: {
-              categoryId: category.id,
-              name: mapped.subName || "General",
-              slug: subSlug,
-              osmTagKey: mapped.osmKey,
-              osmTagValue: mapped.osmVal,
-            },
-          });
-          subcatCache.set(subCacheKey, subcat);
-        }
+    for (const row of rows) {
+      const name = String(row.business_name || "").trim();
+      if (!name) {
+        skipped += 1;
+        continue;
+      }
+      const osmType = String(row.osm_type || "").trim();
+      const osmId = String(row.osm_id || "").trim();
+      const osmKey = `${osmType}:${osmId}`;
+      if (osmType && osmId && existingOsmKeys.has(osmKey)) {
+        continue;
+      }
+      if (osmType && osmId) {
+        existingOsmKeys.add(osmKey);
+      }
 
-        let locality = null;
-        const rawLocality = String(row.locality || "").trim();
-        const rawAddr = String(row.address || "").toLowerCase();
-        if (rawLocality) {
-          const locSlug = slugify(rawLocality);
-          locality = localityBySlug.get(locSlug);
-          if (!locality) {
-            locality = await prisma.locality.upsert({
-              where: { cityId_slug: { cityId: siliguri.id, slug: locSlug } },
-              update: {},
-              create: { cityId: siliguri.id, name: rawLocality, slug: locSlug, pincode: row.postcode || null },
-            });
-            localityBySlug.set(locSlug, locality);
-          }
-        } else {
-          for (const locObj of localityBySlug.values()) {
-            if (rawAddr.includes(locObj.name.toLowerCase())) {
-              locality = locObj;
-              break;
-            }
-          }
-        }
+      const baseSlug = slugify(name, "business");
+      let slug = `${baseSlug}-siliguri`;
+      if (usedSlugs.has(slug)) {
+        slug = `${baseSlug}-${osmType || "osm"}-${osmId || bizRows.length}`;
+      }
+      let counter = 2;
+      while (usedSlugs.has(slug)) {
+        slug = `${baseSlug}-${osmId}-${counter++}`;
+      }
+      usedSlugs.add(slug);
 
-        await prisma.business.create({
-          data: {
-            name,
-            slug,
-            description: `${mapped.subName} in ${locality ? locality.name + ", " : ""}Siliguri. Imported from OpenStreetMap public records.`,
-            listingStatus: "APPROVED",
-            verificationStatus: "IMPORTED",
-            planTier: "FREE",
-            isFeatured: false,
-            sourceAttribution: "© OpenStreetMap contributors (ODbL)",
-            publishedAt: new Date(),
-            categories: {
-              create: [{ categoryId: category.id, subcategoryId: subcat.id, isPrimary: true }],
-            },
-            locations: {
-              create: [{
-                cityId: siliguri.id,
-                localityId: locality ? locality.id : null,
-                addressLine: row.address || null,
-                postcode: row.postcode || null,
-                latitude: typeof row.latitude === "number" ? row.latitude : null,
-                longitude: typeof row.longitude === "number" ? row.longitude : null,
-                isPrimary: true,
-              }],
-            },
-            contacts: (row.phone || row.email || row.website) ? {
-              create: [{
-                phone: row.phone || null,
-                whatsapp: row.phone || null,
-                email: row.email || null,
-                website: row.website || null,
-                isPrimary: true,
-              }],
-            } : undefined,
-            hours: row.opening_hours ? {
-              create: [{ dayOfWeek: "ALL", rawText: row.opening_hours }],
-            } : undefined,
-            dataSources: {
-              create: [{
-                sourceName: "OpenStreetMap",
-                osmType: osmType || null,
-                osmId: osmId || null,
-                sourceUrl: row.source_url || null,
-                rawTagsJson: row.raw_tags || null,
-                collectedAt: row.collected_at_utc ? new Date(row.collected_at_utc) : new Date(),
-                usagePermission: "ODbL",
-              }],
-            },
+      const mapped = mapOsmCategory(row.category);
+      const category = categoryBySlug.get(mapped.categorySlug);
+      const subSlug = slugify(mapped.subName, "general");
+      const subCacheKey = `${category.id}:${subSlug}`;
+      let subcat = subcatCache.get(subCacheKey);
+      if (!subcat) {
+        subcat = await prisma.subcategory.upsert({
+          where: { categoryId_slug: { categoryId: category.id, slug: subSlug } },
+          update: {},
+          create: {
+            categoryId: category.id,
+            name: mapped.subName || "General",
+            slug: subSlug,
+            osmTagKey: mapped.osmKey,
+            osmTagValue: mapped.osmVal,
           },
         });
-        inserted += 1;
-        if (inserted % 250 === 0) {
-          console.log(`  Imported ${inserted} / ${rows.length}...`);
+        subcatCache.set(subCacheKey, subcat);
+      }
+
+      let locality = null;
+      const rawLocality = String(row.locality || "").trim();
+      const rawAddr = String(row.address || "").toLowerCase();
+      if (rawLocality) {
+        const locSlug = slugify(rawLocality);
+        locality = localityBySlug.get(locSlug);
+        if (!locality) {
+          locality = await prisma.locality.upsert({
+            where: { cityId_slug: { cityId: siliguri.id, slug: locSlug } },
+            update: {},
+            create: { cityId: siliguri.id, name: rawLocality, slug: locSlug, pincode: row.postcode || null },
+          });
+          localityBySlug.set(locSlug, locality);
         }
+      } else {
+        for (const locObj of localityBySlug.values()) {
+          if (rawAddr.includes(locObj.name.toLowerCase())) {
+            locality = locObj;
+            break;
+          }
+        }
+      }
+
+      const businessId = crypto.randomUUID();
+      const now = new Date();
+      bizRows.push({
+        id: businessId,
+        name,
+        slug,
+        description: `${mapped.subName} in ${locality ? locality.name + ", " : ""}Siliguri. Imported from OpenStreetMap public records.`,
+        listingStatus: "APPROVED",
+        verificationStatus: "IMPORTED",
+        planTier: "FREE",
+        isFeatured: false,
+        sourceAttribution: "© OpenStreetMap contributors (ODbL)",
+        publishedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      bizCatRows.push({
+        id: crypto.randomUUID(),
+        businessId,
+        categoryId: category.id,
+        subcategoryId: subcat.id,
+        isPrimary: true,
+      });
+
+      bizLocRows.push({
+        id: crypto.randomUUID(),
+        businessId,
+        cityId: siliguri.id,
+        localityId: locality ? locality.id : null,
+        addressLine: row.address || null,
+        postcode: row.postcode || null,
+        latitude: typeof row.latitude === "number" ? row.latitude : null,
+        longitude: typeof row.longitude === "number" ? row.longitude : null,
+        isPrimary: true,
+      });
+
+      if (row.phone || row.email || row.website) {
+        bizContactRows.push({
+          id: crypto.randomUUID(),
+          businessId,
+          phone: row.phone || null,
+          whatsapp: row.phone || null,
+          email: row.email || null,
+          website: row.website || null,
+          isPrimary: true,
+        });
+      }
+
+      if (row.opening_hours) {
+        bizHourRows.push({
+          id: crypto.randomUUID(),
+          businessId,
+          dayOfWeek: "ALL",
+          rawText: row.opening_hours,
+        });
+      }
+
+      dataSourceRows.push({
+        id: crypto.randomUUID(),
+        businessId,
+        sourceName: "OpenStreetMap",
+        osmType: osmType || null,
+        osmId: osmId || null,
+        sourceUrl: row.source_url || null,
+        rawTagsJson: row.raw_tags || null,
+        collectedAt: row.collected_at_utc ? new Date(row.collected_at_utc) : now,
+        lastSyncedAt: now,
+        usagePermission: "ODbL",
+      });
+    }
+
+    if (bizRows.length > 0) {
+      console.log(`Bulk inserting ${bizRows.length} Siliguri OSM records...`);
+      for (const batch of chunk(bizRows, 250)) {
+        await prisma.business.createMany({ data: batch });
+      }
+      for (const batch of chunk(bizCatRows, 250)) {
+        await prisma.businessCategory.createMany({ data: batch });
+      }
+      for (const batch of chunk(bizLocRows, 250)) {
+        await prisma.businessLocation.createMany({ data: batch });
+      }
+      for (const batch of chunk(bizContactRows, 250)) {
+        await prisma.businessContact.createMany({ data: batch });
+      }
+      for (const batch of chunk(bizHourRows, 250)) {
+        await prisma.businessHour.createMany({ data: batch });
+      }
+      for (const batch of chunk(dataSourceRows, 250)) {
+        await prisma.dataSource.createMany({ data: batch });
       }
 
       await prisma.importJob.create({
@@ -269,19 +336,19 @@ async function main() {
           sourceName: "OpenStreetMap V1 SQLite",
           fileName: "businesses.db",
           totalRows: rows.length,
-          insertedRows: inserted,
+          insertedRows: bizRows.length,
           skippedRows: skipped,
           status: "COMPLETED",
           createdById: adminUser.id,
         },
       });
-      console.log(`Completed V1 OSM import: ${inserted} inserted, ${skipped} skipped.`);
+      console.log(`Completed V1 OSM import: ${bizRows.length} inserted, ${skipped} skipped.`);
     } else {
-      console.log(`Skipping V1 OSM import (${existingOsmCount} OSM records already present).`);
+      console.log(`Skipping V1 OSM import (all ${existingOsmKeys.size} OSM records already present).`);
     }
   }
 
-  // Seed 3 curated featured/claimed listings + 1 pending listing if not yet present
+  // Seed 4 curated showcase listings if not yet present
   const showcaseSamples = [
     {
       name: "Sevoke Spice Kitchen",
