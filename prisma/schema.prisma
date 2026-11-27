@@ -1,0 +1,384 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         String   @default("CUSTOMER") // CUSTOMER | OWNER | ADMIN
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownerships     BusinessOwner[] @relation("OwnerUser")
+  reviewedClaims BusinessOwner[] @relation("ReviewerUser")
+  reviews        Review[]
+  enquiries      Enquiry[]
+  favorites      Favorite[]
+  payments       Payment[]
+  importJobs     ImportJob[]
+  auditLogs      AuditLog[]
+
+  @@map("users")
+}
+
+model City {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  state       String   @default("West Bengal")
+  country     String   @default("India")
+  launchStage Int      @default(1)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  localities Locality[]
+  locations  BusinessLocation[]
+
+  @@map("cities")
+}
+
+model Locality {
+  id      String  @id @default(cuid())
+  cityId  String
+  name    String
+  slug    String
+  pincode String?
+
+  city      City               @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  locations BusinessLocation[]
+
+  @@unique([cityId, slug])
+  @@map("localities")
+}
+
+model Category {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  icon        String?
+  description String?
+  sortOrder   Int     @default(0)
+
+  subcategories      Subcategory[]
+  businessCategories BusinessCategory[]
+
+  @@map("categories")
+}
+
+model Subcategory {
+  id          String  @id @default(cuid())
+  categoryId  String
+  name        String
+  slug        String
+  osmTagKey   String?
+  osmTagValue String?
+
+  category           Category           @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  businessCategories BusinessCategory[]
+
+  @@unique([categoryId, slug])
+  @@map("subcategories")
+}
+
+model Business {
+  id                 String    @id @default(cuid())
+  name               String
+  slug               String    @unique
+  description        String?
+  listingStatus      String    @default("PENDING") // DRAFT | PENDING | APPROVED | REJECTED | SUSPENDED
+  verificationStatus String    @default("IMPORTED") // IMPORTED | VERIFIED | CLAIMED
+  planTier           String    @default("FREE") // FREE | PREMIUM | FEATURED
+  isFeatured         Boolean   @default(false)
+  ratingAvg          Float     @default(0)
+  reviewCount        Int       @default(0)
+  viewCount          Int       @default(0)
+  callCount          Int       @default(0)
+  whatsappCount      Int       @default(0)
+  parentBusinessId   String?
+  sourceAttribution  String?
+  publishedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  parentBusiness Business?          @relation("BusinessBranches", fields: [parentBusinessId], references: [id], onDelete: SetNull)
+  branches       Business[]         @relation("BusinessBranches")
+  categories     BusinessCategory[]
+  locations      BusinessLocation[]
+  contacts       BusinessContact[]
+  hours          BusinessHour[]
+  photos         BusinessPhoto[]
+  services       BusinessService[]
+  products       BusinessProduct[]
+  owners         BusinessOwner[]
+  reviews        Review[]
+  enquiries      Enquiry[]
+  favorites      Favorite[]
+  subscriptions  Subscription[]
+  dataSources    DataSource[]
+
+  @@index([listingStatus, isFeatured])
+  @@index([name])
+  @@map("businesses")
+}
+
+model BusinessCategory {
+  id            String  @id @default(cuid())
+  businessId    String
+  categoryId    String
+  subcategoryId String?
+  isPrimary     Boolean @default(false)
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category    Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  subcategory Subcategory? @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+
+  @@unique([businessId, categoryId, subcategoryId])
+  @@map("business_categories")
+}
+
+model BusinessLocation {
+  id          String  @id @default(cuid())
+  businessId  String
+  cityId      String
+  localityId  String?
+  addressLine String?
+  landmark    String?
+  postcode    String?
+  latitude    Float?
+  longitude   Float?
+  isPrimary   Boolean @default(true)
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  city     City      @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  locality Locality? @relation(fields: [localityId], references: [id], onDelete: SetNull)
+
+  @@index([cityId, localityId])
+  @@map("business_locations")
+}
+
+model BusinessContact {
+  id         String  @id @default(cuid())
+  businessId String
+  phone      String?
+  whatsapp   String?
+  email      String?
+  website    String?
+  isPrimary  Boolean @default(true)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("business_contacts")
+}
+
+model BusinessHour {
+  id         String  @id @default(cuid())
+  businessId String
+  dayOfWeek  String  @default("ALL") // MON | TUE | WED | THU | FRI | SAT | SUN | ALL
+  openTime   String?
+  closeTime  String?
+  isClosed   Boolean @default(false)
+  rawText    String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("business_hours")
+}
+
+model BusinessPhoto {
+  id         String  @id @default(cuid())
+  businessId String
+  url        String
+  kind       String  @default("GALLERY") // LOGO | COVER | GALLERY
+  caption    String?
+  sortOrder  Int     @default(0)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("business_photos")
+}
+
+model BusinessService {
+  id          String  @id @default(cuid())
+  businessId  String
+  name        String
+  description String?
+  priceLabel  String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("business_services")
+}
+
+model BusinessProduct {
+  id          String  @id @default(cuid())
+  businessId  String
+  name        String
+  description String?
+  priceLabel  String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("business_products")
+}
+
+model BusinessOwner {
+  id                String    @id @default(cuid())
+  businessId        String
+  userId            String
+  role              String    @default("OWNER") // OWNER | MANAGER
+  claimStatus       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  proofContact      String?
+  verificationNotes String?
+  submittedAt       DateTime  @default(now())
+  reviewedAt        DateTime?
+  reviewedById      String?
+
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       User     @relation("OwnerUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User?    @relation("ReviewerUser", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([businessId, userId])
+  @@map("business_owners")
+}
+
+model Review {
+  id             String    @id @default(cuid())
+  businessId     String
+  userId         String?
+  reviewerName   String
+  rating         Int
+  title          String?
+  comment        String
+  ownerReply     String?
+  ownerRepliedAt DateTime?
+  status         String    @default("PUBLISHED") // PUBLISHED | HIDDEN | FLAGGED
+  createdAt      DateTime  @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+  @@map("reviews")
+}
+
+model Enquiry {
+  id          String   @id @default(cuid())
+  businessId  String
+  userId      String?
+  senderName  String
+  senderPhone String
+  senderEmail String?
+  message     String
+  status      String   @default("NEW") // NEW | CONTACTED | CLOSED
+  createdAt   DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+  @@map("enquiries")
+}
+
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  businessId String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessId])
+  @@map("favorites")
+}
+
+model Subscription {
+  id         String    @id @default(cuid())
+  businessId String
+  planTier   String // FREE | PREMIUM | FEATURED
+  priceInr   Int       @default(0)
+  status     String    @default("ACTIVE") // ACTIVE | EXPIRED | CANCELLED
+  startsAt   DateTime  @default(now())
+  endsAt     DateTime?
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                String   @id @default(cuid())
+  subscriptionId    String
+  userId            String
+  amountInr         Int
+  currency          String   @default("INR")
+  provider          String   @default("MANUAL") // RAZORPAY | MANUAL
+  providerOrderId   String?
+  providerPaymentId String?
+  status            String   @default("PENDING") // PENDING | PAID | FAILED
+  createdAt         DateTime @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+model DataSource {
+  id              String    @id @default(cuid())
+  businessId      String
+  sourceName      String // OpenStreetMap | OwnerSubmission | CSVImport | ExcelImport
+  osmType         String?
+  osmId           String?
+  sourceUrl       String?
+  rawTagsJson     String?
+  collectedAt     DateTime?
+  lastSyncedAt    DateTime  @default(now())
+  usagePermission String? // ODbL | OwnerSubmitted | PublicDirectory
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([osmType, osmId])
+  @@map("data_sources")
+}
+
+model ImportJob {
+  id             String   @id @default(cuid())
+  sourceName     String
+  fileName       String?
+  totalRows      Int      @default(0)
+  insertedRows   Int      @default(0)
+  updatedRows    Int      @default(0)
+  skippedRows    Int      @default(0)
+  duplicateFlags Int      @default(0)
+  status         String   @default("COMPLETED")
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@map("import_jobs")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  action      String
+  targetType  String
+  targetId    String
+  detailsJson String?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
