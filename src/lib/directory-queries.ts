@@ -55,16 +55,22 @@ export async function searchBusinesses(filters: SearchFilters) {
 
   const q = filters.q?.trim();
   if (q) {
+    const isPostgres = (process.env.DATABASE_URL || "").startsWith("postgres");
+    const ciContains = (value: string) =>
+      isPostgres
+        ? ({ contains: value, mode: "insensitive" } as unknown as { contains: string })
+        : { contains: value };
+
     andClauses.push({
       OR: [
-        { name: { contains: q } },
-        { description: { contains: q } },
+        { name: ciContains(q) },
+        { description: ciContains(q) },
         {
           categories: {
             some: {
               OR: [
-                { category: { name: { contains: q } } },
-                { subcategory: { name: { contains: q } } },
+                { category: { name: ciContains(q) } },
+                { subcategory: { name: ciContains(q) } },
               ],
             },
           },
@@ -73,16 +79,16 @@ export async function searchBusinesses(filters: SearchFilters) {
           locations: {
             some: {
               OR: [
-                { addressLine: { contains: q } },
-                { locality: { name: { contains: q } } },
-                { city: { name: { contains: q } } },
+                { addressLine: ciContains(q) },
+                { locality: { name: ciContains(q) } },
+                { city: { name: ciContains(q) } },
               ],
             },
           },
         },
         {
           services: {
-            some: { name: { contains: q } },
+            some: { name: ciContains(q) },
           },
         },
       ],
