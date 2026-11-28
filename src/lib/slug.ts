@@ -51,3 +51,5 @@ export function formatWhatsAppUrl(phone?: string | null, businessName?: string):
     : "";
   return `https://wa.me/${digits}${text}`;
 }
+
+export const buildWhatsappUrl = formatWhatsAppUrl;

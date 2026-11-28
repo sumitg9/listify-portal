@@ -22,10 +22,18 @@ function signPayload(encoded: string): string {
   return crypto.createHmac("sha256", getSecret()).update(encoded).digest("base64url");
 }
 
-export function createSessionToken(userId: string, role: UserRole): string {
+export function createSessionToken(
+  userOrId: string | { id: string; role: string },
+  role?: UserRole
+): string {
+  const userId = typeof userOrId === "string" ? userOrId : userOrId.id;
+  const resolvedRole: UserRole =
+    typeof userOrId === "string"
+      ? role || "CUSTOMER"
+      : ((userOrId.role as UserRole) || "CUSTOMER");
   const payload: SessionPayload = {
     userId,
-    role,
+    role: resolvedRole,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
@@ -64,8 +72,11 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
-export async function setSessionCookie(userId: string, role: UserRole) {
-  const token = createSessionToken(userId, role);
+export async function setSessionCookie(
+  userOrId: string | { id: string; role: string },
+  role?: UserRole
+) {
+  const token = createSessionToken(userOrId, role);
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
