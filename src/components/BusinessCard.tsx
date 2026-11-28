@@ -8,7 +8,7 @@ import {
   Sparkles,
   Star,
 } from "lucide-react";
-import { buildWhatsappUrl } from "@/lib/slug";
+import { formatWhatsAppUrl } from "@/lib/slug";
 
 export interface BusinessCardData {
   id: string;
@@ -65,7 +65,7 @@ export function BusinessCard({ business }: { business: BusinessCardData }) {
   const primaryCat = business.categories[0];
   const primaryLoc = business.locations[0];
   const primaryContact = business.contacts[0];
-  const whatsappUrl = buildWhatsappUrl(
+  const whatsappUrl = formatWhatsAppUrl(
     primaryContact?.whatsapp || primaryContact?.phone,
     business.name
   );

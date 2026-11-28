@@ -20,7 +20,7 @@ import { BusinessProfileClient } from "@/components/BusinessProfileClient";
 import { getSessionUser } from "@/lib/auth";
 import { getBusinessBySlug } from "@/lib/directory-queries";
 import { prisma } from "@/lib/prisma";
-import { buildWhatsappUrl } from "@/lib/slug";
+import { formatWhatsAppUrl } from "@/lib/slug";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +87,7 @@ export default async function BusinessProfilePage(props: {
   const primaryLoc = business.locations[0];
   const primaryContact = business.contacts[0];
   const primarySource = business.dataSources[0];
-  const whatsappUrl = buildWhatsappUrl(
+  const whatsappUrl = formatWhatsAppUrl(
     primaryContact?.whatsapp || primaryContact?.phone,
     business.name
   );
