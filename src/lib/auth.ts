@@ -1,16 +1,16 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
-import { prisma } from "./prisma";
+import { prisma } from "@/lib/prisma";
 
 const COOKIE_NAME = "lbd_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
+export type UserRole = "CUSTOMER" | "OWNER" | "ADMIN";
+
 export interface SessionPayload {
   userId: string;
-  email: string;
-  name: string;
-  role: "CUSTOMER" | "OWNER" | "ADMIN";
+  role: UserRole;
   exp: number;
 }
 
@@ -18,48 +18,67 @@ function getSecret(): string {
   return process.env.AUTH_SECRET || "dev-local-business-directory-secret-change-in-production";
 }
 
-function sign(data: string): string {
-  return crypto.createHmac("sha256", getSecret()).update(data).digest("base64url");
+function signPayload(encoded: string): string {
+  return crypto.createHmac("sha256", getSecret()).update(encoded).digest("base64url");
 }
 
-export function createSessionToken(user: {
-  id: string;
-  email: string;
-  name: string;
-  role: string;
-}): string {
+export function createSessionToken(userId: string, role: UserRole): string {
   const payload: SessionPayload = {
-    userId: user.id,
-    email: user.email,
-    name: user.name,
-    role: (user.role as SessionPayload["role"]) || "CUSTOMER",
+    userId,
+    role,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = sign(encoded);
-  return `${encoded}.${sig}`;
+  const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+  const signature = signPayload(encoded);
+  return `${encoded}.${signature}`;
 }
 
-export function verifySessionToken(token?: string | null): SessionPayload | null {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  const expected = sign(encoded);
-  const sigBuf = Buffer.from(sig);
+export function verifySessionToken(token: string | undefined): SessionPayload | null {
+  if (!token || !token.includes(".")) return null;
+  const [encoded, signature] = token.split(".");
+  if (!encoded || !signature) return null;
+
+  const expected = signPayload(encoded);
+  const sigBuf = Buffer.from(signature);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
     return null;
   }
+
   try {
-    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SessionPayload;
-    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf-8")) as SessionPayload;
+    if (!parsed.userId || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
-    return payload;
+    return parsed;
   } catch {
     return null;
   }
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, 10);
+}
+
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
+export async function setSessionCookie(userId: string, role: UserRole) {
+  const token = createSessionToken(userId, role);
+  const cookieStore = await cookies();
+  cookieStore.set(COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: SESSION_TTL_SECONDS,
+  });
+}
+
+export async function clearSessionCookie() {
+  const cookieStore = await cookies();
+  cookieStore.delete(COOKIE_NAME);
 }
 
 export async function getSessionUser() {
@@ -70,37 +89,13 @@ export async function getSessionUser() {
 
   const user = await prisma.user.findUnique({
     where: { id: payload.userId },
-    select: { id: true, name: true, email: true, phone: true, role: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+    },
   });
   return user;
-}
-
-export async function setSessionCookie(user: {
-  id: string;
-  email: string;
-  name: string;
-  role: string;
-}) {
-  const token = createSessionToken(user);
-  const cookieStore = await cookies();
-  cookieStore.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: SESSION_TTL_SECONDS,
-  });
-}
-
-export async function clearSessionCookie() {
-  const cookieStore = await cookies();
-  cookieStore.delete(COOKIE_NAME);
-}
-
-export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 10);
-}
-
-export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return bcrypt.compare(password, hash);
 }

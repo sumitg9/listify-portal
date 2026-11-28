@@ -1,61 +1,108 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
-
-const EXPANSION_CITIES = [
-  { name: "Siliguri", slug: "siliguri", state: "West Bengal", launchStage: 1, isActive: true },
-  { name: "Matigara", slug: "matigara", state: "West Bengal", launchStage: 2, isActive: true },
-  { name: "Bagdogra", slug: "bagdogra", state: "West Bengal", launchStage: 2, isActive: true },
-  { name: "Salugara", slug: "salugara", state: "West Bengal", launchStage: 2, isActive: true },
-  { name: "Naxalbari", slug: "naxalbari", state: "West Bengal", launchStage: 2, isActive: true },
-  { name: "Darjeeling", slug: "darjeeling", state: "West Bengal", launchStage: 3, isActive: false },
-  { name: "Kurseong", slug: "kurseong", state: "West Bengal", launchStage: 3, isActive: false },
-  { name: "Kalimpong", slug: "kalimpong", state: "West Bengal", launchStage: 3, isActive: false },
-  { name: "Jalpaiguri", slug: "jalpaiguri", state: "West Bengal", launchStage: 4, isActive: false },
-];
-
-const SILIGURI_LOCALITIES = [
-  { name: "Sevoke Road", pincode: "734001" },
-  { name: "Hill Cart Road", pincode: "734001" },
-  { name: "Pradhan Nagar", pincode: "734003" },
-  { name: "Hakimpara", pincode: "734001" },
-  { name: "Deshbandhu Para", pincode: "734004" },
-  { name: "Bidhan Road", pincode: "734001" },
-  { name: "Ashrampara", pincode: "734001" },
-  { name: "Khalpara", pincode: "734005" },
-  { name: "Station Feeder Road", pincode: "734005" },
-  { name: "Milan Pally", pincode: "734005" },
-  { name: "Shivmandir", pincode: "734011" },
-  { name: "Matigara", pincode: "734010" },
-  { name: "Salugara", pincode: "734008" },
-  { name: "Bagdogra", pincode: "734014" },
-  { name: "Siliguri Central", pincode: "734001" },
-];
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CATEGORIES = [
-  { name: "Restaurants & Cafes", slug: "restaurants-cafes", icon: "utensils", description: "Restaurants, cafes, bakeries, fast food, and sweet shops", sortOrder: 1, osmValues: ["restaurant", "cafe", "fast_food", "food_court", "ice_cream", "bakery"] },
-  { name: "Healthcare & Clinics", slug: "healthcare", icon: "heart-pulse", description: "Doctors, dentists, clinics, pharmacies, and hospitals", sortOrder: 2, osmValues: ["hospital", "clinic", "doctors", "doctor", "dentist", "pharmacy"] },
-  { name: "Education & Coaching", slug: "education", icon: "graduation-cap", description: "Schools, colleges, coaching centres, and training institutes", sortOrder: 3, osmValues: ["school", "college", "university", "kindergarten", "language_school", "music_school"] },
-  { name: "Hotels & Guest Houses", slug: "hotels-guest-houses", icon: "bed", description: "Hotels, resorts, guest houses, and homestays", sortOrder: 4, osmValues: ["hotel", "guest_house", "hostel", "motel", "apartment"] },
-  { name: "Grocery & Convenience", slug: "grocery-convenience", icon: "shopping-basket", description: "Supermarkets, kirana stores, fresh produce, and daily needs", sortOrder: 5, osmValues: ["supermarket", "convenience", "greengrocer", "butcher", "beverages"] },
-  { name: "Clothing & Fashion", slug: "clothing-fashion", icon: "shirt", description: "Clothing stores, boutiques, footwear, jewellery, and tailors", sortOrder: 6, osmValues: ["clothes", "fashion", "shoes", "jewelry", "tailor", "fabric"] },
-  { name: "Shopping & Showrooms", slug: "shopping-retail", icon: "store", description: "Electronics, mobile stores, furniture, optics, and department stores", sortOrder: 7, osmValues: ["electronics", "mobile_phone", "department_store", "variety_store", "furniture", "computer", "optician"] },
-  { name: "Automobile & Garages", slug: "automobile-services", icon: "car", description: "Car & bike dealers, repair garages, spare parts, and fuel stations", sortOrder: 8, osmValues: ["car", "car_repair", "car_parts", "motorcycle", "tyres", "fuel"] },
-  { name: "Home & Repair Services", slug: "home-repair-services", icon: "wrench", description: "Electricians, plumbers, carpenters, hardware, and home repair", sortOrder: 9, osmValues: ["electrician", "plumber", "carpenter", "painter", "roofer", "glaziery", "hardware", "doityourself", "locksmith"] },
-  { name: "Interior & Construction", slug: "interior-construction", icon: "building-2", description: "Interior designers, architects, contractors, and builders", sortOrder: 10, osmValues: ["architect"] },
-  { name: "IT & Digital Agencies", slug: "it-digital-agencies", icon: "laptop", description: "Software firms, web developers, and digital marketing agencies", sortOrder: 11, osmValues: ["it"] },
-  { name: "Real Estate & Property", slug: "real-estate-property", icon: "home", description: "Property dealers, real estate agents, and housing consultants", sortOrder: 12, osmValues: ["estate_agent"] },
-  { name: "Travel & Tourism", slug: "travel-tourism", icon: "plane", description: "Travel agencies, tour operators, and sightseeing services", sortOrder: 13, osmValues: ["travel_agency", "travel_agent", "information", "attraction"] },
-  { name: "Beauty, Spa & Fitness", slug: "beauty-fitness", icon: "sparkles", description: "Salons, spas, gyms, yoga, and wellness centres", sortOrder: 14, osmValues: ["beauty", "hairdresser", "cosmetics", "fitness_centre", "sports_centre"] },
-  { name: "Lawyers, CA & Consultants", slug: "professional-offices", icon: "briefcase", description: "Lawyers, chartered accountants, insurance, and business offices", sortOrder: 15, osmValues: ["company", "lawyer", "accountant", "consulting", "insurance"] },
+  { name: "Restaurants & Cafes", slug: "restaurants-and-cafes", icon: "Utensils", sortOrder: 1 },
+  { name: "Grocery & Convenience", slug: "grocery-and-convenience", icon: "ShoppingBasket", sortOrder: 2 },
+  { name: "Clothing & Fashion", slug: "clothing-and-fashion", icon: "Shirt", sortOrder: 3 },
+  { name: "Healthcare", slug: "healthcare", icon: "Stethoscope", sortOrder: 4 },
+  { name: "Education", slug: "education", icon: "GraduationCap", sortOrder: 5 },
+  { name: "Hotels & Guest Houses", slug: "hotels-and-guest-houses", icon: "Hotel", sortOrder: 6 },
+  { name: "Automobile Services", slug: "automobile-services", icon: "Car", sortOrder: 7 },
+  { name: "Home & Repair Services", slug: "home-and-repair-services", icon: "Wrench", sortOrder: 8 },
+  { name: "Professional Offices", slug: "professional-offices", icon: "Briefcase", sortOrder: 9 },
+  { name: "Shopping & Retail", slug: "shopping-and-retail", icon: "Store", sortOrder: 10 },
+  { name: "Beauty & Fitness", slug: "beauty-and-fitness", icon: "Sparkles", sortOrder: 11 },
+  { name: "Travel & Tourism", slug: "travel-and-tourism", icon: "Plane", sortOrder: 12 },
+  { name: "Real Estate & Property", slug: "real-estate-and-property", icon: "Building2", sortOrder: 13 },
+  { name: "IT & Digital Marketing", slug: "it-and-digital-marketing", icon: "Laptop", sortOrder: 14 },
+  { name: "Construction & Interiors", slug: "construction-and-interiors", icon: "Hammer", sortOrder: 15 },
+  { name: "Other Local Businesses", slug: "other-local-businesses", icon: "MapPin", sortOrder: 99 },
 ];
 
-function slugify(value, fallback = "item") {
-  const normalized = String(value || "")
+const OSM_VALUE_TO_CATEGORY_SLUG = {
+  restaurant: "restaurants-and-cafes",
+  cafe: "restaurants-and-cafes",
+  fast_food: "restaurants-and-cafes",
+  food_court: "restaurants-and-cafes",
+  ice_cream: "restaurants-and-cafes",
+  supermarket: "grocery-and-convenience",
+  convenience: "grocery-and-convenience",
+  greengrocer: "grocery-and-convenience",
+  butcher: "grocery-and-convenience",
+  bakery: "grocery-and-convenience",
+  beverages: "grocery-and-convenience",
+  clothes: "clothing-and-fashion",
+  fashion: "clothing-and-fashion",
+  shoes: "clothing-and-fashion",
+  jewelry: "clothing-and-fashion",
+  tailor: "clothing-and-fashion",
+  fabric: "clothing-and-fashion",
+  hospital: "healthcare",
+  clinic: "healthcare",
+  doctors: "healthcare",
+  doctor: "healthcare",
+  dentist: "healthcare",
+  pharmacy: "healthcare",
+  school: "education",
+  college: "education",
+  university: "education",
+  kindergarten: "education",
+  language_school: "education",
+  music_school: "education",
+  hotel: "hotels-and-guest-houses",
+  guest_house: "hotels-and-guest-houses",
+  hostel: "hotels-and-guest-houses",
+  motel: "hotels-and-guest-houses",
+  apartment: "hotels-and-guest-houses",
+  car: "automobile-services",
+  car_repair: "automobile-services",
+  car_parts: "automobile-services",
+  motorcycle: "automobile-services",
+  tyres: "automobile-services",
+  fuel: "automobile-services",
+  electrician: "home-and-repair-services",
+  plumber: "home-and-repair-services",
+  carpenter: "home-and-repair-services",
+  painter: "home-and-repair-services",
+  roofer: "home-and-repair-services",
+  glaziery: "home-and-repair-services",
+  hardware: "home-and-repair-services",
+  doityourself: "home-and-repair-services",
+  locksmith: "home-and-repair-services",
+  company: "professional-offices",
+  lawyer: "professional-offices",
+  accountant: "professional-offices",
+  architect: "construction-and-interiors",
+  consulting: "professional-offices",
+  estate_agent: "real-estate-and-property",
+  insurance: "professional-offices",
+  electronics: "shopping-and-retail",
+  mobile_phone: "shopping-and-retail",
+  department_store: "shopping-and-retail",
+  variety_store: "shopping-and-retail",
+  furniture: "shopping-and-retail",
+  computer: "it-and-digital-marketing",
+  optician: "shopping-and-retail",
+  beauty: "beauty-and-fitness",
+  hairdresser: "beauty-and-fitness",
+  cosmetics: "beauty-and-fitness",
+  fitness_centre: "beauty-and-fitness",
+  sports_centre: "beauty-and-fitness",
+  travel_agency: "travel-and-tourism",
+  travel_agent: "travel-and-tourism",
+  information: "travel-and-tourism",
+  attraction: "travel-and-tourism",
+};
+
+function slugify(text, fallback = "item") {
+  const normalized = String(text || "")
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -64,457 +111,292 @@ function slugify(value, fallback = "item") {
   return normalized || fallback;
 }
 
-function mapOsmCategory(rawCategory) {
-  const parts = String(rawCategory || "").split(":");
-  const key = parts.length > 1 ? parts[0].trim().toLowerCase() : "amenity";
-  const label = (parts[1] || parts[0] || "General").trim();
-  const osmVal = label.toLowerCase().replace(/\s+/g, "_");
-  for (const cat of CATEGORIES) {
-    if (cat.osmValues.includes(osmVal)) {
-      return { categorySlug: cat.slug, subName: label, osmKey: key, osmVal };
-    }
+function parseOsmCategory(rawCategory) {
+  const str = String(rawCategory || "").trim();
+  const match = str.match(/^([a-z_]+)\s*:\s*(.+)$/i);
+  if (!match) {
+    return { osmKey: null, osmValue: null, subName: null, catSlug: "other-local-businesses" };
   }
-  return { categorySlug: "professional-offices", subName: label, osmKey: key, osmVal };
+  const osmKey = match[1].toLowerCase();
+  const subName = match[2].trim();
+  const osmValue = subName.toLowerCase().replace(/\s+/g, "_");
+  const catSlug = OSM_VALUE_TO_CATEGORY_SLUG[osmValue] || "other-local-businesses";
+  return { osmKey, osmValue, subName, catSlug };
 }
 
-function chunk(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) {
-    out.push(arr.slice(i, i + size));
-  }
-  return out;
+function normalizePhone(phone) {
+  if (!phone) return null;
+  const cleaned = String(phone).split(/[;,]/)[0].trim();
+  return cleaned || null;
 }
 
 async function main() {
-  console.log("Seeding cities, localities, categories, and demo users...");
+  console.log("Seeding users, cities, and categories...");
+  const [adminHash, ownerHash, customerHash] = await Promise.all([
+    bcrypt.hash("Admin@12345", 10),
+    bcrypt.hash("Owner@12345", 10),
+    bcrypt.hash("User@12345", 10),
+  ]);
+
+  const adminUser = await prisma.user.upsert({
+    where: { email: "admin@siliguribiz.in" },
+    update: {},
+    create: {
+      name: "Platform Admin",
+      email: "admin@siliguribiz.in",
+      phone: "+91 98000 00000",
+      passwordHash: adminHash,
+      role: "ADMIN",
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: "owner@siliguribiz.in" },
+    update: {},
+    create: {
+      name: "Demo Business Owner",
+      email: "owner@siliguribiz.in",
+      phone: "+91 98000 00001",
+      passwordHash: ownerHash,
+      role: "OWNER",
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: "customer@siliguribiz.in" },
+    update: {},
+    create: {
+      name: "Demo Customer",
+      email: "customer@siliguribiz.in",
+      phone: "+91 98000 00002",
+      passwordHash: customerHash,
+      role: "CUSTOMER",
+    },
+  });
+
+  const citiesData = [
+    { name: "Siliguri", slug: "siliguri", state: "West Bengal", launchStage: 1, isActive: true },
+    { name: "Matigara", slug: "matigara", state: "West Bengal", launchStage: 2, isActive: true },
+    { name: "Bagdogra", slug: "bagdogra", state: "West Bengal", launchStage: 2, isActive: true },
+    { name: "Salugara", slug: "salugara", state: "West Bengal", launchStage: 2, isActive: true },
+    { name: "Naxalbari", slug: "naxalbari", state: "West Bengal", launchStage: 2, isActive: true },
+  ];
 
   const cityBySlug = new Map();
-  for (const city of EXPANSION_CITIES) {
-    const saved = await prisma.city.upsert({
-      where: { slug: city.slug },
-      update: { name: city.name, state: city.state, launchStage: city.launchStage, isActive: city.isActive },
-      create: city,
+  for (const c of citiesData) {
+    const city = await prisma.city.upsert({
+      where: { slug: c.slug },
+      update: { name: c.name, launchStage: c.launchStage, isActive: c.isActive },
+      create: c,
     });
-    cityBySlug.set(saved.slug, saved);
+    cityBySlug.set(c.slug, city);
   }
-  const siliguri = cityBySlug.get("siliguri");
-
-  const localityBySlug = new Map();
-  for (const loc of SILIGURI_LOCALITIES) {
-    const locSlug = slugify(loc.name);
-    const saved = await prisma.locality.upsert({
-      where: { cityId_slug: { cityId: siliguri.id, slug: locSlug } },
-      update: { name: loc.name, pincode: loc.pincode },
-      create: { cityId: siliguri.id, name: loc.name, slug: locSlug, pincode: loc.pincode },
-    });
-    localityBySlug.set(locSlug, saved);
-  }
+  const siliguriCity = cityBySlug.get("siliguri");
 
   const categoryBySlug = new Map();
   for (const cat of CATEGORIES) {
-    const saved = await prisma.category.upsert({
+    const record = await prisma.category.upsert({
       where: { slug: cat.slug },
-      update: { name: cat.name, icon: cat.icon, description: cat.description, sortOrder: cat.sortOrder },
-      create: { name: cat.name, slug: cat.slug, icon: cat.icon, description: cat.description, sortOrder: cat.sortOrder },
+      update: { name: cat.name, icon: cat.icon, sortOrder: cat.sortOrder },
+      create: cat,
     });
-    categoryBySlug.set(saved.slug, saved);
+    categoryBySlug.set(cat.slug, record);
   }
 
-  const adminPass = await bcrypt.hash("Admin@123", 10);
-  const ownerPass = await bcrypt.hash("Owner@123", 10);
-  const customerPass = await bcrypt.hash("Customer@123", 10);
+  const jsonPath = path.join(__dirname, "data", "siliguri_v1_osm.json");
+  if (!fs.existsSync(jsonPath)) {
+    console.log("No V1 JSON export found at", jsonPath);
+    return;
+  }
 
-  const adminUser = await prisma.user.upsert({
-    where: { email: "admin@siliguribiz.local" },
-    update: {},
-    create: { name: "Platform Admin", email: "admin@siliguribiz.local", phone: "+91 98000 00000", passwordHash: adminPass, role: "ADMIN" },
+  const rawRows = JSON.parse(fs.readFileSync(jsonPath, "utf-8"));
+  console.log(`Found ${rawRows.length} V1 OSM records. Importing...`);
+
+  const existingSources = await prisma.dataSource.findMany({
+    where: { osmType: { not: null }, osmId: { not: null } },
+    select: { osmType: true, osmId: true },
   });
-  const ownerUser = await prisma.user.upsert({
-    where: { email: "owner@siliguribiz.local" },
-    update: {},
-    create: { name: "Rajesh Sharma", email: "owner@siliguribiz.local", phone: "+91 98320 11223", passwordHash: ownerPass, role: "OWNER" },
-  });
-  const customerUser = await prisma.user.upsert({
-    where: { email: "customer@siliguribiz.local" },
-    update: {},
-    create: { name: "Ananya Roy", email: "customer@siliguribiz.local", phone: "+91 97330 44556", passwordHash: customerPass, role: "CUSTOMER" },
-  });
+  const seenOsm = new Set(existingSources.map((s) => `${s.osmType}:${s.osmId}`));
 
-  // Bulk import V1 OSM JSON if present (idempotent per (osmType, osmId))
-  const jsonPath = path.join(process.cwd(), "prisma", "data", "siliguri_v1_osm.json");
-  if (fs.existsSync(jsonPath)) {
-    const rows = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
-    const existingSources = await prisma.dataSource.findMany({
-      where: { sourceName: "OpenStreetMap" },
-      select: { osmType: true, osmId: true },
-    });
-    const existingOsmKeys = new Set(
-      existingSources.map((s) => `${s.osmType || ""}:${s.osmId || ""}`)
-    );
+  const existingSlugs = new Set(
+    (await prisma.business.findMany({ select: { slug: true } })).map((b) => b.slug)
+  );
+  const localityCache = new Map();
+  for (const loc of await prisma.locality.findMany({ where: { cityId: siliguriCity.id } })) {
+    localityCache.set(loc.slug, loc);
+  }
+  const subcategoryCache = new Map();
+  for (const sub of await prisma.subcategory.findMany()) {
+    subcategoryCache.set(`${sub.categoryId}:${sub.slug}`, sub);
+  }
 
-    const usedSlugs = new Set(
-      (await prisma.business.findMany({ select: { slug: true } })).map((b) => b.slug)
-    );
-    const existingSubcats = await prisma.subcategory.findMany();
-    const subcatCache = new Map(
-      existingSubcats.map((s) => [`${s.categoryId}:${s.slug}`, s])
-    );
+  let inserted = 0;
+  let skipped = 0;
 
-    const bizRows = [];
-    const bizCatRows = [];
-    const bizLocRows = [];
-    const bizContactRows = [];
-    const bizHourRows = [];
-    const dataSourceRows = [];
-    let skipped = 0;
+  for (const row of rawRows) {
+    const name = String(row.business_name || "").trim();
+    const osmType = String(row.osm_type || "").trim();
+    const osmId = String(row.osm_id || "").trim();
+    if (!name || !osmType || !osmId) {
+      skipped += 1;
+      continue;
+    }
+    const osmKeyPair = `${osmType}:${osmId}`;
+    if (seenOsm.has(osmKeyPair)) {
+      skipped += 1;
+      continue;
+    }
+    seenOsm.add(osmKeyPair);
 
-    for (const row of rows) {
-      const name = String(row.business_name || "").trim();
-      if (!name) {
-        skipped += 1;
-        continue;
-      }
-      const osmType = String(row.osm_type || "").trim();
-      const osmId = String(row.osm_id || "").trim();
-      const osmKey = `${osmType}:${osmId}`;
-      if (osmType && osmId && existingOsmKeys.has(osmKey)) {
-        continue;
-      }
-      if (osmType && osmId) {
-        existingOsmKeys.add(osmKey);
-      }
+    const parsedCat = parseOsmCategory(row.category);
+    const category = categoryBySlug.get(parsedCat.catSlug) || categoryBySlug.get("other-local-businesses");
 
-      const baseSlug = slugify(name, "business");
-      let slug = `${baseSlug}-siliguri`;
-      if (usedSlugs.has(slug)) {
-        slug = `${baseSlug}-${osmType || "osm"}-${osmId || bizRows.length}`;
-      }
-      let counter = 2;
-      while (usedSlugs.has(slug)) {
-        slug = `${baseSlug}-${osmId}-${counter++}`;
-      }
-      usedSlugs.add(slug);
-
-      const mapped = mapOsmCategory(row.category);
-      const category = categoryBySlug.get(mapped.categorySlug);
-      const subSlug = slugify(mapped.subName, "general");
-      const subCacheKey = `${category.id}:${subSlug}`;
-      let subcat = subcatCache.get(subCacheKey);
-      if (!subcat) {
-        subcat = await prisma.subcategory.upsert({
+    let subcategoryId = null;
+    if (parsedCat.subName) {
+      const subSlug = slugify(parsedCat.subName);
+      const cacheKey = `${category.id}:${subSlug}`;
+      let sub = subcategoryCache.get(cacheKey);
+      if (!sub) {
+        sub = await prisma.subcategory.upsert({
           where: { categoryId_slug: { categoryId: category.id, slug: subSlug } },
           update: {},
           create: {
             categoryId: category.id,
-            name: mapped.subName || "General",
+            name: parsedCat.subName,
             slug: subSlug,
-            osmTagKey: mapped.osmKey,
-            osmTagValue: mapped.osmVal,
+            osmTagKey: parsedCat.osmKey,
+            osmTagValue: parsedCat.osmValue,
           },
         });
-        subcatCache.set(subCacheKey, subcat);
+        subcategoryCache.set(cacheKey, sub);
       }
+      subcategoryId = sub.id;
+    }
 
-      let locality = null;
-      const rawLocality = String(row.locality || "").trim();
-      const rawAddr = String(row.address || "").toLowerCase();
-      if (rawLocality) {
-        const locSlug = slugify(rawLocality);
-        locality = localityBySlug.get(locSlug);
-        if (!locality) {
-          locality = await prisma.locality.upsert({
-            where: { cityId_slug: { cityId: siliguri.id, slug: locSlug } },
-            update: {},
-            create: { cityId: siliguri.id, name: rawLocality, slug: locSlug, pincode: row.postcode || null },
-          });
-          localityBySlug.set(locSlug, locality);
-        }
-      } else {
-        for (const locObj of localityBySlug.values()) {
-          if (rawAddr.includes(locObj.name.toLowerCase())) {
-            locality = locObj;
-            break;
-          }
-        }
+    let localityId = null;
+    const rawLocality = String(row.locality || "").trim();
+    if (rawLocality) {
+      const locSlug = slugify(rawLocality);
+      let loc = localityCache.get(locSlug);
+      if (!loc) {
+        loc = await prisma.locality.upsert({
+          where: { cityId_slug: { cityId: siliguriCity.id, slug: locSlug } },
+          update: {},
+          create: {
+            cityId: siliguriCity.id,
+            name: rawLocality,
+            slug: locSlug,
+            pincode: row.postcode ? String(row.postcode).trim() : null,
+          },
+        });
+        localityCache.set(locSlug, loc);
       }
+      localityId = loc.id;
+    }
 
-      const businessId = crypto.randomUUID();
-      const now = new Date();
-      bizRows.push({
-        id: businessId,
+    const baseSlug = slugify(`${name}-siliguri`, `biz-${osmId}`);
+    let uniqueSlug = baseSlug;
+    let counter = 2;
+    while (existingSlugs.has(uniqueSlug)) {
+      uniqueSlug = `${baseSlug}-${counter}`;
+      counter += 1;
+    }
+    existingSlugs.add(uniqueSlug);
+
+    const phone = normalizePhone(row.phone);
+    const website = row.website ? String(row.website).trim() : null;
+    const email = row.email ? String(row.email).trim() : null;
+    const openingHours = row.opening_hours ? String(row.opening_hours).trim() : null;
+
+    await prisma.business.create({
+      data: {
         name,
-        slug,
-        description: `${mapped.subName} in ${locality ? locality.name + ", " : ""}Siliguri. Imported from OpenStreetMap public records.`,
+        slug: uniqueSlug,
+        description: parsedCat.subName
+          ? `${name} is listed under ${parsedCat.subName} in Siliguri.`
+          : `${name} is a local business in Siliguri.`,
         listingStatus: "APPROVED",
         verificationStatus: "IMPORTED",
         planTier: "FREE",
         isFeatured: false,
         sourceAttribution: "© OpenStreetMap contributors (ODbL)",
-        publishedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      bizCatRows.push({
-        id: crypto.randomUUID(),
-        businessId,
-        categoryId: category.id,
-        subcategoryId: subcat.id,
-        isPrimary: true,
-      });
-
-      bizLocRows.push({
-        id: crypto.randomUUID(),
-        businessId,
-        cityId: siliguri.id,
-        localityId: locality ? locality.id : null,
-        addressLine: row.address || null,
-        postcode: row.postcode || null,
-        latitude: typeof row.latitude === "number" ? row.latitude : null,
-        longitude: typeof row.longitude === "number" ? row.longitude : null,
-        isPrimary: true,
-      });
-
-      if (row.phone || row.email || row.website) {
-        bizContactRows.push({
-          id: crypto.randomUUID(),
-          businessId,
-          phone: row.phone || null,
-          whatsapp: row.phone || null,
-          email: row.email || null,
-          website: row.website || null,
-          isPrimary: true,
-        });
-      }
-
-      if (row.opening_hours) {
-        bizHourRows.push({
-          id: crypto.randomUUID(),
-          businessId,
-          dayOfWeek: "ALL",
-          rawText: row.opening_hours,
-        });
-      }
-
-      dataSourceRows.push({
-        id: crypto.randomUUID(),
-        businessId,
-        sourceName: "OpenStreetMap",
-        osmType: osmType || null,
-        osmId: osmId || null,
-        sourceUrl: row.source_url || null,
-        rawTagsJson: row.raw_tags || null,
-        collectedAt: row.collected_at_utc ? new Date(row.collected_at_utc) : now,
-        lastSyncedAt: now,
-        usagePermission: "ODbL",
-      });
-    }
-
-    if (bizRows.length > 0) {
-      console.log(`Bulk inserting ${bizRows.length} Siliguri OSM records...`);
-      for (const batch of chunk(bizRows, 250)) {
-        await prisma.business.createMany({ data: batch });
-      }
-      for (const batch of chunk(bizCatRows, 250)) {
-        await prisma.businessCategory.createMany({ data: batch });
-      }
-      for (const batch of chunk(bizLocRows, 250)) {
-        await prisma.businessLocation.createMany({ data: batch });
-      }
-      for (const batch of chunk(bizContactRows, 250)) {
-        await prisma.businessContact.createMany({ data: batch });
-      }
-      for (const batch of chunk(bizHourRows, 250)) {
-        await prisma.businessHour.createMany({ data: batch });
-      }
-      for (const batch of chunk(dataSourceRows, 250)) {
-        await prisma.dataSource.createMany({ data: batch });
-      }
-
-      await prisma.importJob.create({
-        data: {
-          sourceName: "OpenStreetMap V1 SQLite",
-          fileName: "businesses.db",
-          totalRows: rows.length,
-          insertedRows: bizRows.length,
-          skippedRows: skipped,
-          status: "COMPLETED",
-          createdById: adminUser.id,
+        publishedAt: new Date(),
+        categories: {
+          create: {
+            categoryId: category.id,
+            subcategoryId,
+            isPrimary: true,
+          },
         },
-      });
-      console.log(`Completed V1 OSM import: ${bizRows.length} inserted, ${skipped} skipped.`);
-    } else {
-      console.log(`Skipping V1 OSM import (all ${existingOsmKeys.size} OSM records already present).`);
-    }
-  }
-
-  // Seed 4 curated showcase listings if not yet present
-  const showcaseSamples = [
-    {
-      name: "Sevoke Spice Kitchen",
-      slug: "sevoke-spice-kitchen-siliguri",
-      categorySlug: "restaurants-cafes",
-      localitySlug: "sevoke-road",
-      addressLine: "2nd Mile, Sevoke Road, Near Cosmos Mall, Siliguri",
-      postcode: "734001",
-      phone: "+91 98320 11223",
-      whatsapp: "+91 98320 11223",
-      email: "hello@sevokespice.example",
-      website: "https://sevokespice.example",
-      description: "Family dining restaurant & artisan bakery serving North Indian, Bengali, and Tibetan cuisine on Sevoke Road.",
-      listingStatus: "APPROVED",
-      verificationStatus: "CLAIMED",
-      planTier: "FEATURED",
-      isFeatured: true,
-      hours: "11:00 AM - 10:30 PM (Daily)",
-      services: [
-        { name: "Family Thali & Dining", priceLabel: "From ₹240" },
-        { name: "Corporate Catering", priceLabel: "Custom quote" },
-      ],
-    },
-    {
-      name: "North Bengal Dental & Implant Centre",
-      slug: "north-bengal-dental-siliguri",
-      categorySlug: "healthcare",
-      localitySlug: "pradhan-nagar",
-      addressLine: "Nivedita Road, Pradhan Nagar, Siliguri",
-      postcode: "734003",
-      phone: "+91 98321 55667",
-      whatsapp: "+91 98321 55667",
-      email: "care@nbdental.example",
-      description: "Multi-specialty dental clinic offering painless root canal, orthodontics, and digital X-ray diagnostics.",
-      listingStatus: "APPROVED",
-      verificationStatus: "VERIFIED",
-      planTier: "PREMIUM",
-      isFeatured: true,
-      hours: "10:00 AM - 8:00 PM (Mon-Sat)",
-      services: [
-        { name: "Dental Consultation", priceLabel: "₹300" },
-        { name: "Scaling & Polishing", priceLabel: "₹1,200" },
-      ],
-    },
-    {
-      name: "Terai HomeCraft Interiors",
-      slug: "terai-homecraft-interiors-siliguri",
-      categorySlug: "interior-construction",
-      localitySlug: "hakimpara",
-      addressLine: "Subhas Pally, Hakimpara, Siliguri",
-      postcode: "734001",
-      phone: "+91 98324 77889",
-      whatsapp: "+91 98324 77889",
-      description: "Turnkey modular kitchen, residential interior design, and renovation studio serving Siliguri & Matigara.",
-      listingStatus: "APPROVED",
-      verificationStatus: "CLAIMED",
-      planTier: "FEATURED",
-      isFeatured: true,
-      hours: "10:00 AM - 7:00 PM (Mon-Sat)",
-      services: [
-        { name: "Modular Kitchen Design", priceLabel: "From ₹1.2L" },
-        { name: "3D Home Interior Consultation", priceLabel: "₹1,500" },
-      ],
-    },
-    {
-      name: "Bagdogra Quick Fix Electricians",
-      slug: "bagdogra-quick-fix-electricians",
-      categorySlug: "home-repair-services",
-      localitySlug: "bagdogra",
-      addressLine: "Bihar More, Bagdogra, Siliguri",
-      postcode: "734014",
-      phone: "+91 98329 90011",
-      whatsapp: "+91 98329 90011",
-      description: "24/7 residential wiring, inverter installation, AC servicing, and appliance repair across Bagdogra and Matigara.",
-      listingStatus: "PENDING",
-      verificationStatus: "CLAIMED",
-      planTier: "FREE",
-      isFeatured: false,
-      hours: "8:00 AM - 9:00 PM",
-      services: [
-        { name: "Home Inspection & Fault Check", priceLabel: "₹250" },
-      ],
-    },
-  ];
-
-  for (const sample of showcaseSamples) {
-    const exists = await prisma.business.findUnique({ where: { slug: sample.slug } });
-    if (exists) continue;
-
-    const cat = categoryBySlug.get(sample.categorySlug);
-    const loc = localityBySlug.get(sample.localitySlug);
-    const created = await prisma.business.create({
-      data: {
-        name: sample.name,
-        slug: sample.slug,
-        description: sample.description,
-        listingStatus: sample.listingStatus,
-        verificationStatus: sample.verificationStatus,
-        planTier: sample.planTier,
-        isFeatured: sample.isFeatured,
-        ratingAvg: sample.listingStatus === "APPROVED" ? 4.8 : 0,
-        reviewCount: sample.listingStatus === "APPROVED" ? 1 : 0,
-        viewCount: sample.listingStatus === "APPROVED" ? 142 : 0,
-        sourceAttribution: "Direct Owner Submission",
-        publishedAt: sample.listingStatus === "APPROVED" ? new Date() : null,
-        categories: { create: [{ categoryId: cat.id, isPrimary: true }] },
         locations: {
-          create: [{
-            cityId: siliguri.id,
-            localityId: loc ? loc.id : null,
-            addressLine: sample.addressLine,
-            postcode: sample.postcode,
+          create: {
+            cityId: siliguriCity.id,
+            localityId,
+            addressLine: row.address ? String(row.address).trim() : null,
+            postcode: row.postcode ? String(row.postcode).trim() : null,
+            latitude: typeof row.latitude === "number" ? row.latitude : null,
+            longitude: typeof row.longitude === "number" ? row.longitude : null,
             isPrimary: true,
-          }],
+          },
         },
-        contacts: {
-          create: [{
-            phone: sample.phone,
-            whatsapp: sample.whatsapp,
-            email: sample.email || null,
-            website: sample.website || null,
-            isPrimary: true,
-          }],
-        },
-        hours: { create: [{ dayOfWeek: "ALL", rawText: sample.hours }] },
-        services: { create: sample.services },
-        owners: {
-          create: [{
-            userId: ownerUser.id,
-            role: "OWNER",
-            claimStatus: "APPROVED",
-            proofContact: sample.phone,
-            reviewedAt: new Date(),
-            reviewedById: adminUser.id,
-          }],
-        },
+        contacts:
+          phone || email || website
+            ? {
+                create: {
+                  phone,
+                  whatsapp: phone,
+                  email,
+                  website,
+                  isPrimary: true,
+                },
+              }
+            : undefined,
+        hours: openingHours
+          ? {
+              create: {
+                dayOfWeek: "ALL",
+                rawText: openingHours,
+              },
+            }
+          : undefined,
         dataSources: {
-          create: [{
-            sourceName: "OwnerSubmission",
-            usagePermission: "OwnerSubmitted",
-          }],
+          create: {
+            sourceName: "OpenStreetMap",
+            osmType,
+            osmId,
+            sourceUrl: row.source_url || `https://www.openstreetmap.org/${osmType}/${osmId}`,
+            rawTagsJson: row.raw_tags || null,
+            collectedAt: row.collected_at_utc ? new Date(row.collected_at_utc) : new Date(),
+            usagePermission: "ODbL",
+          },
         },
       },
     });
-
-    if (sample.listingStatus === "APPROVED") {
-      await prisma.review.create({
-        data: {
-          businessId: created.id,
-          userId: customerUser.id,
-          reviewerName: customerUser.name,
-          rating: 5,
-          title: "Prompt & reliable service",
-          comment: "Great experience in Siliguri — easy to reach and very helpful staff.",
-          status: "PUBLISHED",
-        },
-      });
-    }
+    inserted += 1;
   }
 
-  console.log("Seed finished successfully.");
+  if (inserted > 0) {
+    await prisma.importJob.create({
+      data: {
+        sourceName: "OpenStreetMap V1 SQLite",
+        fileName: "businesses.db",
+        totalRows: rawRows.length,
+        insertedRows: inserted,
+        updatedRows: 0,
+        skippedRows: skipped,
+        duplicateFlags: 0,
+        status: "COMPLETED",
+        createdById: adminUser.id,
+      },
+    });
+  }
+
+  console.log(`Seed complete: inserted=${inserted}, skipped=${skipped}`);
 }
 
 main()
   .catch((err) => {
-    console.error("Seed failed:", err);
+    console.error(err);
     process.exit(1);
   })
   .finally(async () => {
