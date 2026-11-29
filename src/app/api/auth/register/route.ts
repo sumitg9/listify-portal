@@ -1,30 +1,22 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { hashPassword, setSessionCookie } from "@/lib/auth";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { hashPassword, setSessionCookie } from "@/lib/auth";
+import { registerSchema } from "@/lib/validators";
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2, "Name must be at least 2 characters"),
-  email: z.string().trim().email("Enter a valid email address").toLowerCase(),
-  phone: z.string().trim().optional(),
-  password: z.string().min(6, "Password must be at least 6 characters"),
-  role: z.enum(["CUSTOMER", "OWNER"]).default("OWNER"),
-});
-
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid registration details" },
+        { error: parsed.error.issues[0]?.message || "Invalid registration details." },
         { status: 400 }
       );
     }
 
-    const existing = await prisma.user.findUnique({
-      where: { email: parsed.data.email },
-    });
+    const { name, email, phone, password, role } = parsed.data;
+    const normalizedEmail = email.toLowerCase();
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existing) {
       return NextResponse.json(
         { error: "An account with this email already exists." },
@@ -32,22 +24,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const passwordHash = await hashPassword(parsed.data.password);
+    const passwordHash = await hashPassword(password);
     const user = await prisma.user.create({
       data: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-        phone: parsed.data.phone || null,
+        name,
+        email: normalizedEmail,
+        phone: phone || null,
         passwordHash,
-        role: parsed.data.role,
+        role,
       },
       select: { id: true, name: true, email: true, phone: true, role: true },
     });
 
-    await setSessionCookie(user);
+    await setSessionCookie(user.id, user.role as "CUSTOMER" | "OWNER" | "ADMIN");
     return NextResponse.json({ user }, { status: 201 });
-  } catch (error) {
-    console.error("Register error:", error);
-    return NextResponse.json({ error: "Registration failed" }, { status: 500 });
+  } catch (err) {
+    console.error("Register error:", err);
+    return NextResponse.json({ error: "Registration failed." }, { status: 500 });
   }
 }

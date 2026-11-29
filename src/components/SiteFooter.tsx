@@ -2,88 +2,60 @@ import Link from "next/link";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-slate-200 bg-slate-900 text-slate-300">
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+    <footer className="mt-auto border-t border-slate-200 bg-white">
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-3 sm:px-6">
         <div>
-          <h2 className="text-base font-bold text-white">SiliguriBiz Directory</h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">
-            Local business discovery for Siliguri &amp; North Bengal. Find restaurants, doctors,
-            schools, home repair pros, and trusted local shops.
+          <h2 className="text-base font-bold text-slate-900">SiliguriBiz Directory</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            Discover verified local businesses, clinics, restaurants, shops, and service providers
+            across Siliguri and surrounding North Bengal hubs.
           </p>
         </div>
-
         <div>
-          <h3 className="text-sm font-semibold text-white">Popular Categories</h3>
-          <ul className="mt-3 space-y-2 text-sm">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-700">
+            Explore
+          </h2>
+          <ul className="mt-2 space-y-1.5 text-sm text-slate-600">
             <li>
-              <Link href="/siliguri/restaurants-cafes" className="hover:text-white">
+              <Link href="/search" className="hover:text-blue-700 hover:underline">
+                All Siliguri Businesses
+              </Link>
+            </li>
+            <li>
+              <Link href="/siliguri/restaurants-and-cafes" className="hover:text-blue-700 hover:underline">
                 Restaurants &amp; Cafes in Siliguri
               </Link>
             </li>
             <li>
-              <Link href="/siliguri/healthcare" className="hover:text-white">
+              <Link href="/siliguri/healthcare" className="hover:text-blue-700 hover:underline">
                 Doctors &amp; Clinics in Siliguri
               </Link>
             </li>
             <li>
-              <Link href="/siliguri/home-repair-services" className="hover:text-white">
-                Electricians &amp; Plumbers
-              </Link>
-            </li>
-            <li>
-              <Link href="/siliguri/interior-construction" className="hover:text-white">
-                Interior Designers &amp; Builders
+              <Link href="/owner/new" className="hover:text-blue-700 hover:underline">
+                List Your Business Free
               </Link>
             </li>
           </ul>
         </div>
-
         <div>
-          <h3 className="text-sm font-semibold text-white">For Business Owners</h3>
-          <ul className="mt-3 space-y-2 text-sm">
-            <li>
-              <Link href="/owner?tab=add" className="hover:text-white">
-                Add Your Business Free
-              </Link>
-            </li>
-            <li>
-              <Link href="/search" className="hover:text-white">
-                Claim an Existing Listing
-              </Link>
-            </li>
-            <li>
-              <Link href="/pricing" className="hover:text-white">
-                Premium &amp; Featured Plans
-              </Link>
-            </li>
-            <li>
-              <Link href="/admin" className="hover:text-white">
-                Admin Moderation Console
-              </Link>
-            </li>
-          </ul>
-        </div>
-
-        <div>
-          <h3 className="text-sm font-semibold text-white">Data Provenance &amp; Licensing</h3>
-          <p className="mt-3 text-xs leading-relaxed text-slate-400">
-            Base geographic POI records include data from{" "}
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-700">
+            Data Provenance &amp; Licensing
+          </h2>
+          <p className="mt-2 text-sm text-slate-600">
+            Initial geographical listings include data from{" "}
             <a
               href="https://www.openstreetmap.org/copyright"
               target="_blank"
               rel="noreferrer"
-              className="underline hover:text-white"
+              className="font-medium text-blue-700 underline"
             >
               OpenStreetMap
             </a>{" "}
-            (&copy; OpenStreetMap contributors) licensed under the Open Database License (ODbL),
-            alongside owner-submitted and admin-verified listings.
+            (&copy; OpenStreetMap contributors,{" "}
+            <span className="font-medium">ODbL</span>) alongside owner-submitted listings.
           </p>
         </div>
-      </div>
-      <div className="border-t border-slate-800 px-4 py-4 text-center text-xs text-slate-500">
-        &copy; {new Date().getFullYear()} SiliguriBiz Local Business Directory &middot; Stage 1:
-        Siliguri City &middot; Expanding across North Bengal
       </div>
     </footer>
   );

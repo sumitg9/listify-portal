@@ -1,61 +1,81 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { getSessionUser } from "@/lib/auth";
-import { searchBusinesses } from "@/lib/directory-queries";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { normalizePhone, slugify } from "@/lib/slug";
+import { getSessionUser } from "@/lib/auth";
+import { makeUniqueBusinessSlug, normalizePhone, slugify } from "@/lib/slug";
+import { businessInputSchema } from "@/lib/validators";
 
-const createBusinessSchema = z.object({
-  name: z.string().trim().min(2, "Business name must be at least 2 characters"),
-  categoryId: z.string().min(1, "Select a category"),
-  cityId: z.string().min(1, "Select a city"),
-  localityName: z.string().trim().optional(),
-  addressLine: z.string().trim().min(3, "Address is required"),
-  postcode: z.string().trim().optional(),
-  phone: z.string().trim().min(6, "Phone number is required"),
-  whatsapp: z.string().trim().optional(),
-  email: z.string().trim().email("Valid email required").optional().or(z.literal("")),
-  website: z.string().trim().url("Valid website URL required (include https://)").optional().or(z.literal("")),
-  description: z.string().trim().min(10, "Description must be at least 10 characters"),
-  openingHours: z.string().trim().optional(),
-  services: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1),
-        priceLabel: z.string().trim().optional(),
-      })
-    )
-    .optional(),
-});
-
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const result = await searchBusinesses({
-    q: searchParams.get("q") || undefined,
-    citySlug: searchParams.get("city") || undefined,
-    localitySlug: searchParams.get("locality") || undefined,
-    categorySlug: searchParams.get("category") || undefined,
-    verifiedOnly: searchParams.get("verified") === "true",
-    hasPhone: searchParams.get("hasPhone") === "true",
-    sort: (searchParams.get("sort") as "featured" | "rating" | "newest" | "name") || "featured",
-    page: Number(searchParams.get("page") || "1"),
-    pageSize: Number(searchParams.get("pageSize") || "24"),
-  });
-  return NextResponse.json(result);
+  const q = (searchParams.get("q") || "").trim();
+  const citySlug = (searchParams.get("city") || "").trim();
+  const categorySlug = (searchParams.get("category") || "").trim();
+  const localitySlug = (searchParams.get("locality") || "").trim();
+  const verifiedOnly = searchParams.get("verified") === "true";
+  const page = Math.max(1, Number(searchParams.get("page") || "1"));
+  const pageSize = Math.min(48, Math.max(1, Number(searchParams.get("limit") || "24")));
+
+  const where = {
+    listingStatus: "APPROVED",
+    ...(verifiedOnly ? { verificationStatus: { in: ["VERIFIED", "CLAIMED"] } } : {}),
+    ...(q
+      ? {
+          OR: [
+            { name: { contains: q, mode: "insensitive" as const } },
+            { description: { contains: q, mode: "insensitive" as const } },
+            { services: { some: { name: { contains: q, mode: "insensitive" as const } } } },
+            { locations: { some: { addressLine: { contains: q, mode: "insensitive" as const } } } },
+          ],
+        }
+      : {}),
+    ...(categorySlug
+      ? {
+          categories: {
+            some: { category: { slug: categorySlug } },
+          },
+        }
+      : {}),
+    ...(citySlug || localitySlug
+      ? {
+          locations: {
+            some: {
+              ...(citySlug ? { city: { slug: citySlug } } : {}),
+              ...(localitySlug ? { locality: { slug: localitySlug } } : {}),
+            },
+          },
+        }
+      : {}),
+  };
+
+  const [total, items] = await Promise.all([
+    prisma.business.count({ where }),
+    prisma.business.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: [{ isFeatured: "desc" }, { ratingAvg: "desc" }, { name: "asc" }],
+      include: {
+        categories: { include: { category: true, subcategory: true } },
+        locations: { include: { city: true, locality: true } },
+        contacts: { take: 1 },
+      },
+    }),
+  ]);
+
+  return NextResponse.json({ total, page, pageSize, items });
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const user = await getSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Please sign in to list a business." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in to submit a business." }, { status: 401 });
     }
 
     const body = await request.json();
-    const parsed = createBusinessSchema.safeParse(body);
+    const parsed = businessInputSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid business details" },
+        { error: parsed.error.issues[0]?.message || "Invalid business details." },
         { status: 400 }
       );
     }
@@ -63,7 +83,11 @@ export async function POST(request: NextRequest) {
     const data = parsed.data;
     const city = await prisma.city.findUnique({ where: { id: data.cityId } });
     if (!city) {
-      return NextResponse.json({ error: "Selected city not found" }, { status: 400 });
+      return NextResponse.json({ error: "Selected city was not found." }, { status: 400 });
+    }
+    const category = await prisma.category.findUnique({ where: { id: data.categoryId } });
+    if (!category) {
+      return NextResponse.json({ error: "Selected category was not found." }, { status: 400 });
     }
 
     let localityId: string | null = null;
@@ -82,85 +106,128 @@ export async function POST(request: NextRequest) {
       localityId = loc.id;
     }
 
-    const baseSlug = slugify(`${data.name}-${city.slug}`, "business");
-    let slug = baseSlug;
-    let counter = 2;
-    while (await prisma.business.findUnique({ where: { slug }, select: { id: true } })) {
-      slug = `${baseSlug}-${counter++}`;
+    let subcategoryId: string | null = null;
+    if (data.subcategoryName) {
+      const subSlug = slugify(data.subcategoryName);
+      const sub = await prisma.subcategory.upsert({
+        where: { categoryId_slug: { categoryId: category.id, slug: subSlug } },
+        update: {},
+        create: {
+          categoryId: category.id,
+          name: data.subcategoryName,
+          slug: subSlug,
+        },
+      });
+      subcategoryId = sub.id;
     }
 
+    const slug = await makeUniqueBusinessSlug(data.name, city.name, prisma);
     const isAdmin = user.role === "ADMIN";
-    const business = await prisma.business.create({
-      data: {
-        name: data.name,
-        slug,
-        description: data.description,
-        listingStatus: isAdmin ? "APPROVED" : "PENDING",
-        verificationStatus: "CLAIMED",
-        planTier: "FREE",
-        sourceAttribution: "Direct Owner Submission",
-        publishedAt: isAdmin ? new Date() : null,
-        categories: {
-          create: [{ categoryId: data.categoryId, isPrimary: true }],
-        },
-        locations: {
-          create: [
-            {
-              cityId: city.id,
-              localityId,
-              addressLine: data.addressLine,
-              postcode: data.postcode || null,
+    const servicesList = (data.servicesText || "")
+      .split(/\r?\n|,/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+
+    const created = await prisma.$transaction(async (tx) => {
+      if (user.role === "CUSTOMER") {
+        await tx.user.update({ where: { id: user.id }, data: { role: "OWNER" } });
+      }
+
+      const business = await tx.business.create({
+        data: {
+          name: data.name,
+          slug,
+          description: data.description || null,
+          listingStatus: isAdmin ? "APPROVED" : "PENDING",
+          verificationStatus: isAdmin ? "VERIFIED" : "CLAIMED",
+          planTier: "FREE",
+          sourceAttribution: "Owner submitted",
+          publishedAt: isAdmin ? new Date() : null,
+          categories: {
+            create: {
+              categoryId: category.id,
+              subcategoryId,
               isPrimary: true,
             },
-          ],
-        },
-        contacts: {
-          create: [
-            {
+          },
+          locations: {
+            create: {
+              cityId: city.id,
+              localityId,
+              addressLine: data.addressLine || null,
+              postcode: data.postcode || null,
+              latitude: data.latitude ?? null,
+              longitude: data.longitude ?? null,
+              isPrimary: true,
+            },
+          },
+          contacts: {
+            create: {
               phone: normalizePhone(data.phone),
               whatsapp: normalizePhone(data.whatsapp || data.phone),
               email: data.email || null,
               website: data.website || null,
               isPrimary: true,
             },
-          ],
-        },
-        hours: data.openingHours
-          ? { create: [{ dayOfWeek: "ALL", rawText: data.openingHours }] }
-          : undefined,
-        services:
-          data.services && data.services.length > 0
-            ? { create: data.services.map((s) => ({ name: s.name, priceLabel: s.priceLabel || null })) }
+          },
+          hours: data.openingHours
+            ? {
+                create: {
+                  dayOfWeek: "ALL",
+                  rawText: data.openingHours,
+                },
+              }
             : undefined,
-        owners: {
-          create: [
-            {
+          photos: data.logoUrl
+            ? {
+                create: {
+                  url: data.logoUrl,
+                  kind: "LOGO",
+                  caption: `${data.name} logo`,
+                },
+              }
+            : undefined,
+          services: servicesList.length
+            ? {
+                create: servicesList.map((name) => ({ name })),
+              }
+            : undefined,
+          owners: {
+            create: {
               userId: user.id,
               role: "OWNER",
               claimStatus: "APPROVED",
-              proofContact: normalizePhone(data.phone),
+              verificationNotes: "Submitted by listing creator",
               reviewedAt: new Date(),
             },
-          ],
-        },
-        dataSources: {
-          create: [
-            {
+          },
+          dataSources: {
+            create: {
               sourceName: "OwnerSubmission",
+              collectedAt: new Date(),
               usagePermission: "OwnerSubmitted",
             },
-          ],
+          },
         },
-      },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: "CREATE_BUSINESS",
+          targetType: "Business",
+          targetId: business.id,
+          detailsJson: JSON.stringify({ name: business.name, status: business.listingStatus }),
+        },
+      });
+
+      return business;
     });
 
-    if (user.role === "CUSTOMER") {
-      await prisma.user.update({ where: { id: user.id }, data: { role: "OWNER" } });
-    }
-
-    return NextResponse.json({ business }, { status: 201 });
-  } catch (error) {
-    console.error("Create business error:", error);
-    return NextResponse.json({ error: "Failed to submit business listing" }, { status: 500 });
+    return NextResponse.json({ business: created }, { status: 201 });
+  } catch (err) {
+    console.error("Create business error:", err);
+    return NextResponse.json({ error: "Failed to create business." }, { status: 500 });
   }
 }

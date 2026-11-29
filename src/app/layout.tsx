@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import "./globals.css";
 import { getSessionUser } from "@/lib/auth";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
-import "./globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -17,11 +17,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "SiliguriBiz | Local Business Directory for Siliguri & North Bengal",
+    default: "SiliguriBiz | Local Business Directory & Discovery Platform",
     template: "%s | SiliguriBiz",
   },
   description:
-    "Discover restaurants, doctors, schools, electricians, interior designers, shops, and local services across Siliguri and North Bengal.",
+    "Search local businesses, restaurants, clinics, shops, and service providers in Siliguri and North Bengal. Add or claim your business listing for free.",
 };
 
 export default async function RootLayout({
@@ -36,14 +36,9 @@ export default async function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
-        <a href="#main-content" className="skip-link">
-          Skip to main content
-        </a>
+      <body className="flex min-h-full flex-col">
         <SiteHeader user={user} />
-        <main id="main-content" className="flex-1">
-          {children}
-        </main>
+        <main className="flex-1">{children}</main>
         <SiteFooter />
       </body>
     </html>

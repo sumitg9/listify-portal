@@ -1,108 +1,282 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
-import { getSessionUser } from "@/lib/auth";
-import { importRowsIntoDirectory, parseUploadToRows } from "@/lib/importer";
 import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { makeUniqueBusinessSlug, normalizePhone, slugify } from "@/lib/slug";
 
-export async function POST(request: NextRequest) {
+function parseCsvRows(text: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentField = "";
+  let inQuotes = false;
+
+  const cleanText = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < cleanText.length; i++) {
+    const ch = cleanText[i];
+    if (inQuotes) {
+      if (ch === '"' && cleanText[i + 1] === '"') {
+        currentField += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        currentField += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      currentRow.push(currentField.trim());
+      currentField = "";
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && cleanText[i + 1] === "\n") i++;
+      currentRow.push(currentField.trim());
+      if (currentRow.some((cell) => cell !== "")) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      currentField = "";
+    } else {
+      currentField += ch;
+    }
+  }
+  if (currentField !== "" || currentRow.length > 0) {
+    currentRow.push(currentField.trim());
+    if (currentRow.some((cell) => cell !== "")) {
+      rows.push(currentRow);
+    }
+  }
+
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((h) => h.trim().toLowerCase());
+  return rows.slice(1).map((cols) => {
+    const record: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      if (h) record[h] = cols[idx] ?? "";
+    });
+    return record;
+  });
+}
+
+async function parseXlsxRows(buffer: ArrayBuffer): Promise<Record<string, string>[]> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.worksheets[0];
+  if (!sheet || sheet.rowCount < 2) return [];
+
+  const headerRow = sheet.getRow(1);
+  const headers: string[] = [];
+  headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    headers[colNumber] = String(cell.value ?? "").trim().toLowerCase();
+  });
+
+  const records: Record<string, string>[] = [];
+  for (let r = 2; r <= sheet.rowCount; r++) {
+    const row = sheet.getRow(r);
+    const obj: Record<string, string> = {};
+    let hasValue = false;
+    headers.forEach((h, colIdx) => {
+      if (!h) return;
+      const val = row.getCell(colIdx).text?.trim() ?? "";
+      if (val) hasValue = true;
+      obj[h] = val;
+    });
+    if (hasValue) records.push(obj);
+  }
+  return records;
+}
+
+export async function POST(request: Request) {
   try {
     const user = await getSessionUser();
     if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+      return NextResponse.json({ error: "Admin access required." }, { status: 403 });
     }
 
     const formData = await request.formData();
     const file = formData.get("file");
-    const sourceName = String(formData.get("sourceName") || "CSV/Excel Import");
-    const defaultCity = String(formData.get("defaultCity") || "").trim();
-    const publishImmediately = formData.get("publishImmediately") === "true";
+    const defaultStatus = formData.get("publishImmediately") === "true" ? "APPROVED" : "PENDING";
 
     if (!(file instanceof File)) {
-      return NextResponse.json({ error: "Please attach a .csv or .xlsx file" }, { status: 400 });
+      return NextResponse.json({ error: "Please attach a CSV or XLSX file." }, { status: 400 });
     }
 
-    const arrayBuffer = await file.arrayBuffer();
-    const rows = await parseUploadToRows(file.name, Buffer.from(arrayBuffer));
+    const fileName = file.name || "upload";
+    const lowerName = fileName.toLowerCase();
+    let rows: Record<string, string>[] = [];
+
+    if (lowerName.endsWith(".csv")) {
+      rows = parseCsvRows(await file.text());
+    } else if (lowerName.endsWith(".xlsx")) {
+      rows = await parseXlsxRows(await file.arrayBuffer());
+    } else {
+      return NextResponse.json({ error: "Unsupported file format. Upload .csv or .xlsx." }, { status: 400 });
+    }
+
     if (rows.length === 0) {
-      return NextResponse.json({ error: "The uploaded file contained no data rows" }, { status: 400 });
+      return NextResponse.json({ error: "No data rows found in the uploaded file." }, { status: 400 });
     }
 
-    const job = await importRowsIntoDirectory({
-      rows,
-      fileName: file.name,
-      sourceName,
-      defaultCity: defaultCity || undefined,
-      publishImmediately,
-      userId: user.id,
+    const fallbackCategory = await prisma.category.findFirst({
+      where: { slug: "other-local-businesses" },
+    });
+    const allCategories = await prisma.category.findMany();
+    const defaultCity = await prisma.city.findFirst({ where: { slug: "siliguri" } });
+
+    if (!fallbackCategory || !defaultCity) {
+      return NextResponse.json({ error: "Base categories or city are not seeded." }, { status: 500 });
+    }
+
+    const existingNames = new Set(
+      (await prisma.business.findMany({ select: { name: true } })).map((b) =>
+        b.name.toLowerCase().replace(/[^a-z0-9]+/g, "")
+      )
+    );
+
+    let insertedRows = 0;
+    let updatedRows = 0;
+    let skippedRows = 0;
+    let duplicateFlags = 0;
+
+    for (const row of rows.slice(0, 500)) {
+      const name = (row.business_name || row.name || "").trim();
+      if (!name) {
+        skippedRows += 1;
+        continue;
+      }
+
+      const osmType = (row.osm_type || "").trim() || null;
+      const osmId = (row.osm_id || "").trim() || null;
+
+      if (osmType && osmId) {
+        const existingSource = await prisma.dataSource.findUnique({
+          where: { osmType_osmId: { osmType, osmId } },
+        });
+        if (existingSource) {
+          await prisma.business.update({
+            where: { id: existingSource.businessId },
+            data: { name },
+          });
+          updatedRows += 1;
+          continue;
+        }
+      }
+
+      const normName = name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+      if (normName && existingNames.has(normName)) {
+        duplicateFlags += 1;
+      }
+      if (normName) existingNames.add(normName);
+
+      const cityName = (row.city || defaultCity.name).trim();
+      const citySlug = slugify(cityName, "siliguri");
+      const city = await prisma.city.upsert({
+        where: { slug: citySlug },
+        update: {},
+        create: { name: cityName, slug: citySlug, state: "West Bengal", launchStage: 2 },
+      });
+
+      const localityName = (row.locality || "").trim();
+      let localityId: string | null = null;
+      if (localityName) {
+        const locSlug = slugify(localityName);
+        const loc = await prisma.locality.upsert({
+          where: { cityId_slug: { cityId: city.id, slug: locSlug } },
+          update: {},
+          create: { cityId: city.id, name: localityName, slug: locSlug },
+        });
+        localityId = loc.id;
+      }
+
+      const rawCategory = (row.category || "").toLowerCase();
+      const matchedCat =
+        allCategories.find(
+          (c) =>
+            rawCategory.includes(c.name.toLowerCase()) ||
+            rawCategory.includes(c.slug.replace(/-/g, " "))
+        ) || fallbackCategory;
+
+      const slug = await makeUniqueBusinessSlug(name, city.name, prisma);
+      const lat = row.latitude ? Number(row.latitude) : null;
+      const lon = row.longitude ? Number(row.longitude) : null;
+
+      await prisma.business.create({
+        data: {
+          name,
+          slug,
+          description: row.description || `${name} in ${city.name}.`,
+          listingStatus: defaultStatus,
+          verificationStatus: "IMPORTED",
+          planTier: "FREE",
+          sourceAttribution: row.source || (lowerName.endsWith(".xlsx") ? "Excel import" : "CSV import"),
+          publishedAt: defaultStatus === "APPROVED" ? new Date() : null,
+          categories: {
+            create: { categoryId: matchedCat.id, isPrimary: true },
+          },
+          locations: {
+            create: {
+              cityId: city.id,
+              localityId,
+              addressLine: row.address || null,
+              postcode: row.postcode || null,
+              latitude: Number.isFinite(lat) ? lat : null,
+              longitude: Number.isFinite(lon) ? lon : null,
+              isPrimary: true,
+            },
+          },
+          contacts:
+            row.phone || row.email || row.website
+              ? {
+                  create: {
+                    phone: normalizePhone(row.phone),
+                    whatsapp: normalizePhone(row.whatsapp || row.phone),
+                    email: row.email || null,
+                    website: row.website || null,
+                    isPrimary: true,
+                  },
+                }
+              : undefined,
+          dataSources: {
+            create: {
+              sourceName: lowerName.endsWith(".xlsx") ? "ExcelImport" : "CSVImport",
+              osmType,
+              osmId,
+              sourceUrl: row.source_url || null,
+              collectedAt: new Date(),
+              usagePermission: osmType ? "ODbL" : "PublicDirectory",
+            },
+          },
+        },
+      });
+      insertedRows += 1;
+    }
+
+    const job = await prisma.importJob.create({
+      data: {
+        sourceName: lowerName.endsWith(".xlsx") ? "ExcelImport" : "CSVImport",
+        fileName,
+        totalRows: rows.length,
+        insertedRows,
+        updatedRows,
+        skippedRows,
+        duplicateFlags,
+        status: "COMPLETED",
+        createdById: user.id,
+      },
     });
 
-    return NextResponse.json({ job }, { status: 201 });
-  } catch (error) {
-    console.error("Admin import error:", error);
-    return NextResponse.json({ error: "Bulk import failed" }, { status: 500 });
-  }
-}
-
-export async function GET() {
-  const user = await getSessionUser();
-  if (!user || user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
-  }
-
-  const businesses = await prisma.business.findMany({
-    include: {
-      categories: { include: { category: true } },
-      locations: { include: { city: true, locality: true } },
-      contacts: true,
-      dataSources: true,
-    },
-    orderBy: { name: "asc" },
-    take: 5000,
-  });
-
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("Directory_Businesses");
-  sheet.columns = [
-    { header: "Name", key: "name", width: 32 },
-    { header: "Slug", key: "slug", width: 32 },
-    { header: "Category", key: "category", width: 24 },
-    { header: "City", key: "city", width: 16 },
-    { header: "Locality", key: "locality", width: 20 },
-    { header: "Address", key: "address", width: 36 },
-    { header: "Phone", key: "phone", width: 18 },
-    { header: "Website", key: "website", width: 28 },
-    { header: "Status", key: "listingStatus", width: 12 },
-    { header: "Verification", key: "verificationStatus", width: 14 },
-    { header: "Plan", key: "planTier", width: 12 },
-    { header: "Source", key: "source", width: 22 },
-  ];
-
-  for (const b of businesses) {
-    const loc = b.locations[0];
-    const cat = b.categories[0]?.category?.name || "";
-    const contact = b.contacts[0];
-    const source = b.dataSources[0]?.sourceName || b.sourceAttribution || "";
-    sheet.addRow({
-      name: b.name,
-      slug: b.slug,
-      category: cat,
-      city: loc?.city?.name || "",
-      locality: loc?.locality?.name || "",
-      address: loc?.addressLine || "",
-      phone: contact?.phone || "",
-      website: contact?.website || "",
-      listingStatus: b.listingStatus,
-      verificationStatus: b.verificationStatus,
-      planTier: b.planTier,
-      source,
+    await prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: "BULK_IMPORT",
+        targetType: "ImportJob",
+        targetId: job.id,
+        detailsJson: JSON.stringify({ fileName, insertedRows, updatedRows, skippedRows, duplicateFlags }),
+      },
     });
-  }
 
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new NextResponse(Buffer.from(buffer), {
-    headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": 'attachment; filename="siliguribiz_directory_export.xlsx"',
-    },
-  });
+    return NextResponse.json({ job });
+  } catch (err) {
+    console.error("Bulk import error:", err);
+    return NextResponse.json({ error: "Import failed." }, { status: 500 });
+  }
 }

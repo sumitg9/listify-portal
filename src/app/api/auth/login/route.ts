@@ -1,32 +1,26 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { setSessionCookie, verifyPassword } from "@/lib/auth";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { setSessionCookie, verifyPassword } from "@/lib/auth";
+import { loginSchema } from "@/lib/validators";
 
-const loginSchema = z.object({
-  email: z.string().trim().email("Enter a valid email").toLowerCase(),
-  password: z.string().min(1, "Password is required"),
-});
-
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid credentials" },
+        { error: parsed.error.issues[0]?.message || "Invalid login credentials." },
         { status: 400 }
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: parsed.data.email },
-    });
+    const email = parsed.data.email.toLowerCase();
+    const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+      return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    await setSessionCookie(user);
+    await setSessionCookie(user.id, user.role as "CUSTOMER" | "OWNER" | "ADMIN");
     return NextResponse.json({
       user: {
         id: user.id,
@@ -36,8 +30,8 @@ export async function POST(request: NextRequest) {
         role: user.role,
       },
     });
-  } catch (error) {
-    console.error("Login error:", error);
-    return NextResponse.json({ error: "Login failed" }, { status: 500 });
+  } catch (err) {
+    console.error("Login error:", err);
+    return NextResponse.json({ error: "Login failed." }, { status: 500 });
   }
 }

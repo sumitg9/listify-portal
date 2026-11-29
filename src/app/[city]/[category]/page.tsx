@@ -1,107 +1,125 @@
-import type { Metadata } from "next";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ChevronRight } from "lucide-react";
-import { BusinessCard } from "@/components/BusinessCard";
-import { searchBusinesses } from "@/lib/directory-queries";
 import { prisma } from "@/lib/prisma";
+import { BusinessCard } from "@/components/BusinessCard";
 
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata(props: {
+interface LandingProps {
   params: Promise<{ city: string; category: string }>;
-}): Promise<Metadata> {
-  const { city: citySlug, category: categorySlug } = await props.params;
+}
+
+export async function generateMetadata({ params }: LandingProps): Promise<Metadata> {
+  const { city: citySlug, category: categorySlug } = await params;
   const [city, category] = await Promise.all([
     prisma.city.findUnique({ where: { slug: citySlug } }),
     prisma.category.findUnique({ where: { slug: categorySlug } }),
   ]);
-  if (!city || !category) return {};
-
-  const title = `${category.name} in ${city.name}`;
-  const description = `Find verified ${category.name.toLowerCase()} in ${city.name}, ${city.state}. Compare phone numbers, addresses, WhatsApp contacts, and customer reviews.`;
+  if (!city || !category) return { title: "Directory Listing" };
   return {
-    title,
-    description,
-    alternates: { canonical: `/${city.slug}/${category.slug}` },
+    title: `${category.name} in ${city.name}`,
+    description: `Find ${category.name.toLowerCase()} in ${city.name}, ${city.state}. Compare contact details, reviews, and locations.`,
   };
 }
 
-export default async function CityCategoryPage(props: {
-  params: Promise<{ city: string; category: string }>;
-  searchParams: Promise<{ page?: string }>;
-}) {
-  const { city: citySlug, category: categorySlug } = await props.params;
-  const sp = await props.searchParams;
-  const page = Math.max(1, Number(sp.page || "1") || 1);
-
+export default async function CityCategoryPage({ params }: LandingProps) {
+  const { city: citySlug, category: categorySlug } = await params;
   const [city, category] = await Promise.all([
     prisma.city.findUnique({ where: { slug: citySlug } }),
     prisma.category.findUnique({
       where: { slug: categorySlug },
-      include: { subcategories: true },
+      include: { subcategories: { orderBy: { name: "asc" } } },
     }),
   ]);
+
   if (!city || !category) {
     notFound();
   }
 
-  const results = await searchBusinesses({
-    citySlug: city.slug,
-    categorySlug: category.slug,
-    page,
-    pageSize: 24,
+  const businesses = await prisma.business.findMany({
+    where: {
+      listingStatus: "APPROVED",
+      categories: { some: { categoryId: category.id } },
+      locations: { some: { cityId: city.id } },
+    },
+    orderBy: [{ isFeatured: "desc" }, { ratingAvg: "desc" }, { name: "asc" }],
+    take: 60,
+    include: {
+      categories: { include: { category: true, subcategory: true } },
+      locations: { include: { city: true, locality: true } },
+      contacts: { take: 1 },
+    },
   });
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
-        <Link href="/" className="hover:text-slate-800">
-          Home
-        </Link>
-        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-        <Link href={`/search?city=${city.slug}`} className="hover:text-slate-800">
-          {city.name}
-        </Link>
-        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="font-medium text-slate-900">{category.name}</span>
+      <nav aria-label="Breadcrumb" className="text-sm text-slate-600">
+        <ol className="flex flex-wrap items-center gap-2">
+          <li>
+            <Link href="/" className="hover:text-blue-700 hover:underline">
+              Home
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <Link href={`/search?city=${city.slug}`} className="hover:text-blue-700 hover:underline">
+              {city.name}
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li className="font-semibold text-slate-900" aria-current="page">
+            {category.name}
+          </li>
+        </ol>
       </nav>
 
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 tabIndex={-1} className="text-2xl font-bold text-slate-900 sm:text-3xl">
+          <h1 id="main-content" tabIndex={-1} className="text-2xl font-bold text-slate-900 sm:text-3xl">
             {category.name} in {city.name}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            {category.description} &middot; {results.total} listed businesses
+            Showing {businesses.length.toLocaleString()} listings in {city.name}, {city.state}.
           </p>
         </div>
         <Link
           href={`/search?city=${city.slug}&category=${category.slug}`}
-          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
         >
-          Filter by Locality
+          Filter by locality
         </Link>
       </div>
 
-      {results.items.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <h2 className="text-lg font-bold text-slate-900">
-            No {category.name.toLowerCase()} listed in {city.name} yet
-          </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Be the first business owner in this category to list for free.
+      {category.subcategories.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {category.subcategories.slice(0, 12).map((sub) => (
+            <Link
+              key={sub.id}
+              href={`/search?city=${city.slug}&category=${category.slug}&q=${encodeURIComponent(sub.name)}`}
+              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:border-blue-400 hover:text-blue-700"
+            >
+              {sub.name}
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {businesses.length === 0 ? (
+        <div className="mt-8 rounded-xl border border-slate-200 bg-white p-8 text-center">
+          <p className="text-slate-700">
+            No {category.name.toLowerCase()} are published in {city.name} yet.
           </p>
           <Link
-            href="/owner?tab=add"
-            className="mt-4 inline-block rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+            href="/owner/new"
+            className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white"
           >
-            Add Your Business Free
+            Add the first listing
           </Link>
         </div>
       ) : (
-        <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {results.items.map((biz) => (
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {businesses.map((biz) => (
             <BusinessCard key={biz.id} business={biz} />
           ))}
         </div>

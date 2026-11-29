@@ -1,211 +1,163 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
-import { KeyRound, UserPlus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 
-function LoginRegisterInner() {
+export default function LoginPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const nextUrl = searchParams.get("next") || "/owner";
-
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"OWNER" | "CUSTOMER">("OWNER");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true);
-    setError(null);
+    setError("");
+    setSubmitting(true);
     try {
-      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
-      const payload =
-        mode === "login"
-          ? { email, password }
-          : { name, email, phone, password, role };
-      const res = await fetch(endpoint, {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Authentication failed");
+        setError(data.error || "Sign in failed.");
         return;
       }
-      if (data.user?.role === "ADMIN" && nextUrl === "/owner") {
-        router.push("/admin");
-      } else {
-        router.push(nextUrl);
-      }
+      if (data.user?.role === "ADMIN") router.push("/admin");
+      else if (data.user?.role === "OWNER") router.push("/owner");
+      else router.push("/");
       router.refresh();
+    } catch {
+      setError("Network error while signing in.");
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   }
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
-            className={`flex-1 rounded-lg py-2 text-sm font-semibold ${
-              mode === "login" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("register");
-              setError(null);
-            }}
-            className={`flex-1 rounded-lg py-2 text-sm font-semibold ${
-              mode === "register" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
-            }`}
-          >
-            Create Account
-          </button>
-        </div>
-
-        <h1 tabIndex={-1} className="mt-5 text-2xl font-bold text-slate-900">
-          {mode === "login" ? "Welcome back to SiliguriBiz" : "Join SiliguriBiz"}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+        <h1 id="main-content" tabIndex={-1} className="text-2xl font-bold text-slate-900">
+          Sign in to SiliguriBiz
         </h1>
-        <p className="mt-1 text-xs text-slate-500">
-          {mode === "login"
-            ? "Sign in to manage your business listings, claims, or saved places."
-            : "Register as a business owner to list or claim your business, or as a customer."}
+        <p className="mt-1 text-sm text-slate-600">
+          Manage your business profile, claim listings, or review local businesses.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {mode === "register" && (
-            <>
-              <div>
-                <label htmlFor="auth-name" className="block text-xs font-semibold text-slate-700">
-                  Full Name
-                </label>
-                <input
-                  id="auth-name"
-                  required
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
+        {error && (
+          <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            {error}
+          </div>
+        )}
 
-              <div>
-                <label htmlFor="auth-phone" className="block text-xs font-semibold text-slate-700">
-                  Phone Number
-                </label>
-                <input
-                  id="auth-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="auth-role" className="block text-xs font-semibold text-slate-700">
-                  Account Type
-                </label>
-                <select
-                  id="auth-role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as "OWNER" | "CUSTOMER")}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="OWNER">Business Owner (List / Claim Businesses)</option>
-                  <option value="CUSTOMER">Customer (Reviews &amp; Saved Places)</option>
-                </select>
-              </div>
-            </>
-          )}
-
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
           <div>
-            <label htmlFor="auth-email" className="block text-xs font-semibold text-slate-700">
-              Email Address
+            <label htmlFor="login-email" className="block text-sm font-semibold text-slate-800">
+              Email address <span aria-hidden="true">*</span>
             </label>
+            <span id="login-email-hint" className="mt-0.5 block text-xs text-slate-500">
+              Format: you@example.com
+            </span>
             <input
-              id="auth-email"
+              id="login-email"
+              name="email"
               type="email"
               required
-              autoComplete="email"
+              autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby="login-email-hint"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="form-control mt-1"
             />
           </div>
 
           <div>
-            <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700">
-              Password
-            </label>
+            <div className="flex items-center justify-between">
+              <label htmlFor="login-password" className="block text-sm font-semibold text-slate-800">
+                Password <span aria-hidden="true">*</span>
+              </label>
+              <button
+                type="button"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
+              >
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span>{showPassword ? "Hide" : "Show"} password</span>
+              </button>
+            </div>
             <input
-              id="auth-password"
-              type="password"
+              id="login-password"
+              name="password"
+              type={showPassword ? "text" : "password"}
               required
-              minLength={6}
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="form-control mt-1"
             />
           </div>
-
-          {error && (
-            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-              {error}
-            </p>
-          )}
 
           <button
             type="submit"
-            disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            disabled={submitting}
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
           >
-            {mode === "login" ? (
-              <KeyRound className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <UserPlus className="h-4 w-4" aria-hidden="true" />
-            )}
-            {loading ? "Please wait..." : mode === "login" ? "Sign In" : "Create Account"}
+            {submitting ? "Signing in..." : "Sign in"}
           </button>
         </form>
 
-        {/* Quick Local Dev Demo Accounts */}
-        <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
-          <p className="font-semibold text-slate-800">Local MVP Demo Accounts:</p>
-          <ul className="mt-1.5 space-y-1 font-mono text-[11px]">
-            <li>Owner: owner@siliguribiz.local / Owner@123</li>
-            <li>Admin: admin@siliguribiz.local / Admin@123</li>
-            <li>Customer: customer@siliguribiz.local / Customer@123</li>
-          </ul>
+        <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+          <p className="font-semibold text-slate-900">Quick demo accounts (local MVP):</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEmail("owner@siliguribiz.in");
+                setPassword("Owner@12345");
+              }}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium hover:bg-slate-100"
+            >
+              Fill Owner
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmail("admin@siliguribiz.in");
+                setPassword("Admin@12345");
+              }}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium hover:bg-slate-100"
+            >
+              Fill Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmail("customer@siliguribiz.in");
+                setPassword("User@12345");
+              }}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium hover:bg-slate-100"
+            >
+              Fill Customer
+            </button>
+          </div>
         </div>
+
+        <p className="mt-5 text-center text-sm text-slate-600">
+          New here?{" "}
+          <Link href="/register" className="font-semibold text-blue-700 hover:underline">
+            Create an account
+          </Link>
+        </p>
       </div>
     </div>
-  );
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense fallback={<div className="p-12 text-center text-sm text-slate-500">Loading...</div>}>
-      <LoginRegisterInner />
-    </Suspense>
   );
 }

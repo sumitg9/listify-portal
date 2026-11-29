@@ -3,6 +3,10 @@
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
+  --surface: #ffffff;
+  --border: #cbd5e1;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
 }
 
 @theme inline {
@@ -16,47 +20,167 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
 }
 
-/* Accessible focus indicator */
-:focus-visible {
-  outline: 2px solid #0f766e;
-  outline-offset: 2px;
-}
-
-/* Skip link utility */
-.skip-link {
-  position: absolute;
-  inset-block-start: -100px;
-  inset-inline-start: 1rem;
-  z-index: 100;
-  background: #0f172a;
-  color: #ffffff;
-  padding: 0.625rem 1rem;
-  border-radius: 0.5rem;
-  font-weight: 600;
-  font-size: 0.875rem;
+/* Accessible visually-hidden utility (focusable skip links reveal on focus) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
 
 .skip-link:focus {
-  inset-block-start: 1rem;
+  position: fixed;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background: #0f172a;
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
 }
 
-/* Modal dialog scroll containment per modern-web-guidance */
+:where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* Modern form controls: accessible touch targets & post-interaction validation only */
+.form-control {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+  border: 1px solid #64748b;
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  background-color: #ffffff;
+  color: #0f172a;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+textarea.form-control {
+  min-height: 112px;
+}
+
+:is(.form-control:user-invalid) {
+  border-color: #b91c1c;
+  background-color: #fef2f2;
+}
+
+:is(.form-control:user-valid) {
+  border-color: #15803d;
+}
+
+@media (pointer: coarse) {
+  .form-control {
+    min-height: 52px;
+  }
+}
+
+/* Native modal dialog scroll containment */
 dialog:modal {
   overscroll-behavior: contain;
+  border-radius: 1rem;
+  border: 1px solid #cbd5e1;
+  padding: 0;
+  max-inline-size: min(92dvw, 34rem);
+  margin: auto;
+  box-shadow: 0 25px 50px -12px rgb(15 23 42 / 0.25);
 }
 
 dialog::backdrop {
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
+  background: rgb(15 23 42 / 0.55);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
-/* Responsive table wrapper */
+/* Responsive accessible data table */
 .table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
+  max-block-size: min(620px, 75dvh);
   container-type: inline-size;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #ffffff;
+}
+
+.responsive-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 0.925rem;
+}
+
+.responsive-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: #f1f5f9;
+}
+
+.responsive-table th,
+.responsive-table td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: top;
+}
+
+.responsive-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: #ffffff;
+  font-weight: 600;
+}
+
+@container (width < 640px) {
+  .responsive-table,
+  .responsive-table thead,
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table th,
+  .responsive-table td {
+    display: block;
+  }
+
+  .responsive-table thead {
+    display: none;
+  }
+
+  .responsive-table tbody tr {
+    border-bottom: 2px solid #cbd5e1;
+    padding: 0.5rem 0;
+  }
+
+  .responsive-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    background: #f1f5f9;
+    z-index: 2;
+  }
+
+  .responsive-table td::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: #475569;
+  }
+}
+
+/* Mobile popover menu */
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
 }
