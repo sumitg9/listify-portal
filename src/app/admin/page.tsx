@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { ciContains } from "@/lib/directory-queries";
 import { getSessionUser } from "@/lib/auth";
 import {
   AddCityForm,
@@ -59,7 +60,7 @@ export default async function AdminPage({
     prisma.business.findMany({
       where: {
         ...(statusFilter ? { listingStatus: statusFilter } : {}),
-        ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}),
+        ...(q ? { name: ciContains(q) } : {}),
       },
       orderBy: [{ listingStatus: "desc" }, { updatedAt: "desc" }],
       take: 40,

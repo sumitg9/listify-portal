@@ -44,6 +44,28 @@ export const BUSINESS_CARD_INCLUDE = {
   },
 } satisfies Prisma.BusinessInclude;
 
+export function ciContains(value: string): { contains: string } {
+  const isPostgres = (process.env.DATABASE_URL || "").startsWith("postgres");
+  return isPostgres
+    ? ({ contains: value, mode: "insensitive" } as unknown as { contains: string })
+    : { contains: value };
+}
+
+export async function recalculateBusinessRating(businessId: string) {
+  const agg = await prisma.review.aggregate({
+    where: { businessId, status: "PUBLISHED" },
+    _avg: { rating: true },
+    _count: { id: true },
+  });
+  await prisma.business.update({
+    where: { id: businessId },
+    data: {
+      ratingAvg: Number((agg._avg.rating || 0).toFixed(2)),
+      reviewCount: agg._count.id,
+    },
+  });
+}
+
 export async function searchBusinesses(filters: SearchFilters) {
   const page = Math.max(1, filters.page || 1);
   const pageSize = Math.min(48, Math.max(1, filters.pageSize || 24));
@@ -55,12 +77,6 @@ export async function searchBusinesses(filters: SearchFilters) {
 
   const q = filters.q?.trim();
   if (q) {
-    const isPostgres = (process.env.DATABASE_URL || "").startsWith("postgres");
-    const ciContains = (value: string) =>
-      isPostgres
-        ? ({ contains: value, mode: "insensitive" } as unknown as { contains: string })
-        : { contains: value };
-
     andClauses.push({
       OR: [
         { name: ciContains(q) },

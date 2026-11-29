@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
+import { recalculateBusinessRating } from "@/lib/directory-queries";
 import { prisma } from "@/lib/prisma";
-import { recalculateRating } from "@/app/api/businesses/[id]/reviews/route";
 
 const reviewModSchema = z.object({
   reviewId: z.string().min(1),
@@ -27,7 +27,7 @@ export async function PATCH(request: NextRequest) {
       data: { status: parsed.data.status },
     });
 
-    await recalculateRating(review.businessId);
+    await recalculateBusinessRating(review.businessId);
     await prisma.auditLog.create({
       data: {
         actorId: user.id,

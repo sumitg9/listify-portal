@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Search } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { ciContains } from "@/lib/directory-queries";
 import { BusinessCard } from "@/components/BusinessCard";
 
 export const dynamic = "force-dynamic";
@@ -38,10 +39,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     ...(q
       ? {
           OR: [
-            { name: { contains: q, mode: "insensitive" as const } },
-            { description: { contains: q, mode: "insensitive" as const } },
-            { services: { some: { name: { contains: q, mode: "insensitive" as const } } } },
-            { locations: { some: { addressLine: { contains: q, mode: "insensitive" as const } } } },
+            { name: ciContains(q) },
+            { description: ciContains(q) },
+            { services: { some: { name: ciContains(q) } } },
+            { locations: { some: { addressLine: ciContains(q) } } },
           ],
         }
       : {}),

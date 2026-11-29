@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
+import { recalculateBusinessRating } from "@/lib/directory-queries";
 import { prisma } from "@/lib/prisma";
 
 const reviewSchema = z.object({
@@ -14,21 +15,6 @@ const replySchema = z.object({
   reviewId: z.string().min(1),
   ownerReply: z.string().trim().min(2, "Reply cannot be empty"),
 });
-
-export async function recalculateRating(businessId: string) {
-  const agg = await prisma.review.aggregate({
-    where: { businessId, status: "PUBLISHED" },
-    _avg: { rating: true },
-    _count: { id: true },
-  });
-  await prisma.business.update({
-    where: { id: businessId },
-    data: {
-      ratingAvg: Number((agg._avg.rating || 0).toFixed(2)),
-      reviewCount: agg._count.id,
-    },
-  });
-}
 
 export async function POST(
   request: NextRequest,
@@ -58,7 +44,7 @@ export async function POST(
       },
     });
 
-    await recalculateRating(id);
+    await recalculateBusinessRating(id);
     return NextResponse.json({ review }, { status: 201 });
   } catch (error) {
     console.error("Create review error:", error);
